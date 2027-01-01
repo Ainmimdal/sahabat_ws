@@ -43,12 +43,14 @@ from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 import yaml
 
-from .route_graph import RouteNotFound, nearest_waypoint_id, plan_route
+from .route_graph import attach_to_route, nearest_waypoint_id, plan_route
+from .route_graph import RouteNotFound
 from .waypoint_store import WaypointStore
 
 
 VALID_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
 MAP_DOCK_WAYPOINT_ID = '__map_dock__'
+ROBOT_ROUTE_NODE_ID = '__robot__'
 
 
 class OperatorBackend(Node):
@@ -1337,7 +1339,7 @@ class OperatorBackend(Node):
         *,
         allow_direct_fallback: bool = False,
     ):
-        """Resolve a human-approved route from the closest current waypoint."""
+        """Resolve an approved route from the closest stop or route line."""
         target = next(
             (item for item in waypoints if str(item.get('id')) == target_id),
             None,
@@ -1352,11 +1354,38 @@ class OperatorBackend(Node):
             0.1,
             min(5.0, float(settings.get('route_origin_tolerance', 1.25))),
         )
+        join_tolerance = max(
+            0.0,
+            min(5.0, float(settings.get('route_join_tolerance', 1.5))),
+        )
+        if target_id == MAP_DOCK_WAYPOINT_ID:
+            stops = [
+                item for item in waypoints
+                if str(item.get('id')) != MAP_DOCK_WAYPOINT_ID
+            ]
+            attached = attach_to_route(
+                stops, segments, target, join_tolerance
+            )
+            if attached is not None:
+                waypoints, segments = attached
+        else:
+            stops = waypoints
         source_id = (
-            nearest_waypoint_id(waypoints, x, y, tolerance)
+            nearest_waypoint_id(stops, x, y, tolerance)
             if frame == 'map'
             else None
         )
+        if source_id is None and frame == 'map':
+            # Between stops or in the dock: join the nearest route line.
+            attached = attach_to_route(
+                waypoints,
+                segments,
+                {'id': ROBOT_ROUTE_NODE_ID, 'x': x, 'y': y},
+                join_tolerance,
+            )
+            if attached is not None:
+                waypoints, segments = attached
+                source_id = ROBOT_ROUTE_NODE_ID
         if source_id is not None:
             try:
                 points = plan_route(
@@ -1370,7 +1399,8 @@ class OperatorBackend(Node):
                 route_error = str(error)
         else:
             route_error = (
-                f'robot is not within {tolerance:.2f} m of a route waypoint'
+                f'robot is not within {tolerance:.2f} m of a route waypoint '
+                f'or {join_tolerance:.2f} m of a route line'
                 if frame == 'map'
                 else 'robot map pose is unavailable'
             )
@@ -1456,6 +1486,18 @@ class OperatorBackend(Node):
                 dock.pose.theta = float(dock_data.get('yaw', 0.0))
                 dock.enabled = True
                 waypoints = [dock]
+                # The dock is not a stop; link it to the active route graph.
+                # Without a usable graph, docking stays a direct trip.
+                try:
+                    (
+                        _revision,
+                        route_items,
+                        route_segments,
+                        route_settings,
+                    ) = store.read_graph(store.active_set_id())
+                except (OSError, ValueError, yaml.YAMLError) as error:
+                    self.get_logger().warning(f'No dock route: {error}')
+                route_items = [*route_items, self._waypoint_data(dock)]
             else:
                 set_id = request.set_id or store.active_set_id()
                 (
@@ -1483,19 +1525,17 @@ class OperatorBackend(Node):
                 response.message = 'Waypoint not found'
                 return response
             try:
-                if selected.id == MAP_DOCK_WAYPOINT_ID:
-                    route_points = [self._waypoint_data(selected)]
-                    route_description = 'direct route to dock'
-                else:
-                    route_points, route_description = self._route_points(
-                        route_items,
-                        route_segments,
-                        route_settings,
-                        selected.id,
-                        allow_direct_fallback=(
-                            self.lease_owner == 'sahabot'
-                        ),
-                    )
+                route_points, route_description = self._route_points(
+                    route_items,
+                    route_segments,
+                    route_settings,
+                    selected.id,
+                    # Returning to the dock must never be refused.
+                    allow_direct_fallback=(
+                        self.lease_owner == 'sahabot'
+                        or selected.id == MAP_DOCK_WAYPOINT_ID
+                    ),
+                )
             except (RouteNotFound, TypeError, ValueError) as error:
                 response.message = str(error)
                 return response

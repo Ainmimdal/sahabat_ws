@@ -166,3 +166,85 @@ def plan_route(
     for edge in edges:
         result.extend(dict(point) for point in edge.points)
     return result
+
+
+def attach_to_route(
+    waypoints: Iterable[dict],
+    segments: Iterable[dict],
+    point: dict,
+    maximum_distance: float,
+) -> Optional[Tuple[List[dict], List[dict]]]:
+    """Link an off-graph pose to the closest spot on the nearest segment.
+
+    The segment is split at that spot, so a robot standing mid-corridor or in
+    the dock follows the remaining route points instead of planning directly.
+    Return new waypoint and segment lists, or None when no enabled segment is
+    within ``maximum_distance``. ``point`` needs a unique ``id``.
+    """
+    nodes = [dict(item) for item in waypoints]
+    links = [dict(item) for item in segments]
+    by_id = {str(item.get('id', '')): item for item in nodes}
+    x = float(point.get('x', 0.0))
+    y = float(point.get('y', 0.0))
+    best = None
+    for index, segment in enumerate(links):
+        if not bool(segment.get('enabled', True)):
+            continue
+        source = by_id.get(str(segment.get('from_waypoint_id', '')))
+        target = by_id.get(str(segment.get('to_waypoint_id', '')))
+        if source is None or target is None:
+            continue
+        chain = [source, *segment.get('via_points', []), target]
+        for leg in range(len(chain) - 1):
+            start_x = float(chain[leg].get('x', 0.0))
+            start_y = float(chain[leg].get('y', 0.0))
+            delta_x = float(chain[leg + 1].get('x', 0.0)) - start_x
+            delta_y = float(chain[leg + 1].get('y', 0.0)) - start_y
+            length = delta_x ** 2 + delta_y ** 2
+            ratio = 0.0
+            if length > 0.0:
+                ratio = (
+                    (x - start_x) * delta_x + (y - start_y) * delta_y
+                ) / length
+                ratio = max(0.0, min(1.0, ratio))
+            join_x = start_x + ratio * delta_x
+            join_y = start_y + ratio * delta_y
+            distance = math.hypot(x - join_x, y - join_y)
+            if best is None or distance < best[0]:
+                best = (distance, index, leg, join_x, join_y)
+    if best is None or best[0] > maximum_distance:
+        return None
+
+    _distance_to_route, index, leg, join_x, join_y = best
+    segment = links.pop(index)
+    via_points = list(segment.get('via_points', []))
+    point_id = str(point['id'])
+    join_id = f'{point_id}-join'
+    segment_id = str(segment.get('id') or f'segment-{index}')
+    nodes.append(dict(point))
+    nodes.append({
+        'id': join_id, 'name': join_id, 'x': join_x, 'y': join_y, 'yaw': 0.0,
+    })
+    links.extend([
+        {
+            **segment,
+            'id': f'{segment_id}-before-{join_id}',
+            'to_waypoint_id': join_id,
+            'via_points': via_points[:leg],
+        },
+        {
+            **segment,
+            'id': f'{segment_id}-after-{join_id}',
+            'from_waypoint_id': join_id,
+            'via_points': via_points[leg:],
+        },
+        {
+            'id': f'{point_id}-link',
+            'from_waypoint_id': point_id,
+            'to_waypoint_id': join_id,
+            'bidirectional': True,
+            'enabled': True,
+            'via_points': [],
+        },
+    ])
+    return nodes, links

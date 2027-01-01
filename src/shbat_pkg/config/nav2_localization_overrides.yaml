@@ -5,6 +5,12 @@ global_costmap:
       rolling_window: false
       track_unknown_space: true
       plugins: ["static_layer", "voxel_layer", "inflation_layer"]
+      # Plan through the middle of doorways instead of clipping their corners.
+      # Global costmap only: the controller keeps its tighter local values.
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 2.5
+        inflation_radius: 0.80
 
 planner_server:
   ros__parameters:

@@ -345,6 +345,12 @@ persist both destinations and route points. Fully restart RViz after rebuilding
 the plugin because an already-running RViz process keeps the previous shared
 library loaded.
 
+`gallerysq4/straight-tour` is the two-way alternative to `new-tour`, with the
+same stops: straight lines through both long corridors and centred doorways.
+Select it to use it; select `new-tour` to go back. The `gallerysq4` keepout
+mask also covers the two wavy walls, whose bottom lip is below the lidar: the
+robot centre may not come within 0.35 m of them, and planning avoids 0.50 m.
+
 The active `gallerysq4/new-tour` set contains six one-way connections forming a
 clockwise ring: `waypoint_1` through `waypoint_6`, then back to `waypoint_1`.
 Every destination can reach every other destination by continuing clockwise.
@@ -357,6 +363,9 @@ Route settings support:
 
 - `route_origin_tolerance`: maximum distance from the robot to the nearest
   destination used as the graph origin.
+- `route_join_tolerance` (default 1.5): when the robot is not near a stop, or
+  the trip ends at the dock, maximum distance to the nearest route line. The
+  route then starts or ends where that line passes closest.
 - `direct_fallback: warn`: log and use direct Nav2 planning if the graph cannot
   be used.
 - `direct_fallback: reject`: reject navigation unless a preferred graph route

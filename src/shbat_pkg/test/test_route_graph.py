@@ -4,6 +4,7 @@ import pytest
 
 from shbat_pkg.route_graph import (
     RouteNotFound,
+    attach_to_route,
     nearest_waypoint_id,
     plan_route,
 )
@@ -133,3 +134,48 @@ def test_directed_ring_reaches_every_waypoint_in_clockwise_order():
     for source in waypoint_ids:
         for target in waypoint_ids - {source}:
             assert plan_route(waypoints, segments, source, target)[-1]['id'] == target
+
+
+def _corridor(bidirectional=True):
+    return [{
+        'id': 'a-c',
+        'from_waypoint_id': 'a',
+        'to_waypoint_id': 'c',
+        'bidirectional': bidirectional,
+        'enabled': True,
+        'via_points': [
+            {'id': 'v1', 'x': 1.0, 'y': 0.0},
+            {'id': 'v2', 'x': 3.0, 'y': 0.0},
+        ],
+    }]
+
+
+def test_dock_joins_the_nearest_route_line_in_both_directions():
+    dock = {'id': 'dock', 'x': 2.0, 'y': 1.0, 'yaw': 0.5}
+    nodes, links = attach_to_route(WAYPOINTS, _corridor(), dock, 1.5)
+
+    leaving = plan_route(nodes, links, 'dock', 'c')
+    returning = plan_route(nodes, links, 'c', 'dock')
+
+    assert [item['id'] for item in leaving] == ['dock-join', 'v2', 'c']
+    assert [item['id'] for item in returning] == ['v2', 'dock-join', 'dock']
+    assert (leaving[0]['x'], leaving[0]['y']) == (2.0, 0.0)
+
+
+def test_joining_keeps_one_way_segments_one_way():
+    robot = {'id': 'robot', 'x': 2.0, 'y': 0.2}
+    nodes, links = attach_to_route(
+        WAYPOINTS, _corridor(bidirectional=False), robot, 1.5
+    )
+
+    route = plan_route(nodes, links, 'robot', 'c')
+
+    assert [item['id'] for item in route] == ['robot-join', 'v2', 'c']
+    with pytest.raises(RouteNotFound):
+        plan_route(nodes, links, 'robot', 'a')
+
+
+def test_poses_far_from_every_route_line_are_not_joined():
+    far = {'id': 'robot', 'x': 2.0, 'y': 4.0}
+
+    assert attach_to_route(WAYPOINTS, _corridor(), far, 1.5) is None
