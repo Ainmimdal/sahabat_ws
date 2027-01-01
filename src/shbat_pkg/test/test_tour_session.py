@@ -258,3 +258,25 @@ def test_leftover_press_guard_only_covers_the_moment_of_arrival():
     session = touring_session()
     assert session.just_arrived(now=2.9)
     assert not session.just_arrived(now=3.1)
+
+
+def test_operator_blocked_state_asks_once_and_can_still_end():
+    """Speak once while people block the way, then continue, stop or fail."""
+    session = touring_session()
+    drive(session, 'station-2', now=10.0)
+    assert session.observe_navigation_state('blocked', now=11.0)['type'] == (
+        'path_blocked'
+    )
+    assert session.observe_navigation_state('blocked', now=11.5) is None
+    assert session.tick(now=12.0, is_stuck=False) is None
+    assert session.state == 'blocked'
+
+    session.observe_navigation_state('navigating', now=13.0)
+    assert session.tick(now=13.1, is_stuck=False)['type'] == 'path_cleared'
+    assert session.state == 'navigating'
+
+    session.observe_navigation_state('blocked', now=14.0)
+    session.observe_navigation_state('failed', now=200.0)
+    assert session.next_station_id() == 'station-2'
+    drive(session, 'station-2', now=201.0)
+    assert session.state == 'navigating'
