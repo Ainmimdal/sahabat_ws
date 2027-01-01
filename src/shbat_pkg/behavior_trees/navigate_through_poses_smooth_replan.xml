@@ -7,12 +7,13 @@
   A via point counts as passed within 0.7 m, so a point beside a wall end
   does not hold the robot on a tight turn; the final goal is never removed.
   When blocked, clear the costmaps and wait for people to move. Never spin or
-  back up: the lidar only covers the front half. 24 waits of 5 s give at least
-  two minutes before the goal fails; the count covers the whole trip.
+  back up: the lidar only covers the front half. The operator
+  backend cancels a goal that stays blocked for 30 s; the 20 waits of 3 s only
+  bound the whole trip.
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
-    <RecoveryNode number_of_retries="24" name="NavigateRecovery">
+    <RecoveryNode number_of_retries="20" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithPreferredRoute">
         <RateController hz="1.0" name="RateControllerComputeRoute">
           <RecoveryNode number_of_retries="1" name="RecoveryComputeRoute">
@@ -52,7 +53,7 @@
               service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>
         </RateController>
-        <RecoveryNode number_of_retries="1" name="RecoveryFollowRoute">
+        <RecoveryNode number_of_retries="0" name="RecoveryFollowRoute">
           <FollowPath path="{path}" controller_id="FollowPath"/>
           <ClearEntireCostmap
             name="ClearLocalCostmap-Context"
@@ -68,7 +69,7 @@
           <ClearEntireCostmap
             name="ClearGlobalCostmap-Subtree"
             service_name="global_costmap/clear_entirely_global_costmap"/>
-          <Wait name="WaitForPeople" wait_duration="5"/>
+          <Wait name="WaitForPeople" wait_duration="3"/>
         </Sequence>
       </ReactiveFallback>
     </RecoveryNode>

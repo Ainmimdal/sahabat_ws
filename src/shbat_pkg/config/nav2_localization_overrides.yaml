@@ -20,6 +20,9 @@ planner_server:
 # Gallery speed: people walk close to the robot during tours.
 controller_server:
   ros__parameters:
+    # Notice a person standing in the way sooner than the default 20 s.
+    progress_checker:
+      movement_time_allowance: 10.0
     FollowPath:
       max_vel_x: 0.3
       max_speed_xy: 0.3

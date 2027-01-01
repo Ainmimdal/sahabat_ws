@@ -1633,10 +1633,18 @@ class OperatorBackend(Node):
             position = feedback.current_pose.pose.position
             was_blocked = state.blocked
             state.update(
-                feedback.number_of_recoveries, position.x, position.y
+                feedback.number_of_recoveries, position.x, position.y,
+                now=self._now(),
             )
-            if state is self.blocked_state and state.blocked != was_blocked:
+            if state is not self.blocked_state:
+                return
+            if state.blocked != was_blocked:
                 self._publish_status()
+            handle = self.current_goal_handle
+            if handle is not None and state.should_give_up(self._now()):
+                # The generation is kept, so this ends as 'failed'.
+                self.get_logger().warning('Blocked too long; giving up')
+                handle.cancel_goal_async()
 
         return update
 

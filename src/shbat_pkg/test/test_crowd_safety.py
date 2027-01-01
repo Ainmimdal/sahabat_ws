@@ -21,7 +21,7 @@ def test_trees_wait_without_spin_or_backup(name):
     outer = next(root.iter('RecoveryNode'))
     wait = next(root.iter('Wait'))
     assert int(outer.get('number_of_retries')) * float(
-        wait.get('wait_duration')) >= 120
+        wait.get('wait_duration')) > 30
 
 
 def test_monitor_slows_navigation_and_fits_doorways():
@@ -41,6 +41,24 @@ def test_gallery_speed_matches_in_controller_and_smoother():
     smoother = config['velocity_smoother']['ros__parameters']
     assert follow['max_vel_x'] == follow['max_speed_xy'] == 0.3
     assert smoother['max_velocity'][0] == 0.3
+
+
+def test_gives_up_once_after_thirty_seconds_without_moving():
+    state = BlockedState(give_up_after=30.0)
+    state.update(1, 0.0, 0.0, now=100.0)
+    state.update(5, 0.1, 0.0, now=129.0)
+    assert not state.should_give_up(129.0)
+    assert state.should_give_up(130.0)
+    assert not state.should_give_up(131.0)
+
+
+def test_moving_restarts_the_thirty_seconds():
+    state = BlockedState(give_up_after=30.0)
+    state.update(1, 0.0, 0.0, now=100.0)
+    state.update(1, 0.5, 0.0, now=120.0)
+    state.update(2, 0.5, 0.0, now=125.0)
+    assert not state.should_give_up(140.0)
+    assert state.should_give_up(155.0)
 
 
 def test_blocked_until_the_robot_moves_again():

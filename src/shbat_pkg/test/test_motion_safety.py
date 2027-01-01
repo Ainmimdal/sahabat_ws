@@ -314,7 +314,7 @@ def test_goal_pose_recovery_is_bounded_and_stationary():
     assert root.find('.//IsPathValid') is not None
     recovery = root.find(".//RecoveryNode[@name='NavigateRecovery']")
     assert recovery is not None
-    assert recovery.attrib['number_of_retries'] == '24'
+    assert recovery.attrib['number_of_retries'] == '20'
     assert root.find('.//Spin') is None
     assert root.find('.//BackUp') is None
     assert root.find('.//Wait') is not None
