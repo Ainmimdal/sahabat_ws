@@ -116,6 +116,12 @@ class TourSession:
         self.blocked_announced = False
         self.touring = False
         self._resume_pending = False
+        # True once the operator has reported the current goal. Until then its
+        # status messages still describe the previous goal.
+        self.goal_reported = False
+        self.failed_station_id = ''
+        self._failures: tuple[str, int] = ('', 0)
+        self.arrived_at: Optional[float] = None
         self._event_id = 0
         self.latest_event: Optional[dict[str, Any]] = None
 
@@ -170,6 +176,7 @@ class TourSession:
             self.current_exhibit = ''
             self.target = None
             self.touring = False
+            self.failed_station_id = ''
             self.latest_event = None
             self._reset_navigation_progress()
         elif self.current_exhibit not in available_ids:
@@ -261,6 +268,9 @@ class TourSession:
         self.almost_there_announced = False
         self.blocked_announced = False
         self._resume_pending = bool(resumed)
+        self.goal_reported = False
+        self.failed_station_id = ''
+        self.arrived_at = None
         if touring is not None:
             self.touring = bool(touring)
 
@@ -308,12 +318,23 @@ class TourSession:
         """Record a failed navigation result and request operator help."""
         display_name = self.target.display_name if self.target else 'the exhibit'
         self.state = 'failed'
+        # One retry by the visitor, then staff. Nothing here drives by itself.
+        station_id = self.target.station_id if self.target else ''
+        count = self._failures[1] + 1 if self._failures[0] == station_id else 1
+        self._failures = (station_id, count)
+        advice = (
+            'Press Next and I will try again.' if count == 1
+            else 'Please ask an operator for help.'
+        )
         event = self._emit(
             'navigation_failed',
-            f'I could not reach {display_name}. Please ask an operator for help.',
+            f'I could not reach {display_name}. {advice}',
             time.monotonic() if now is None else float(now),
             detail=message,
         )
+        # Next goes back to this stop instead of skipping it.
+        if self.target is not None and not self.target.is_dock:
+            self.failed_station_id = self.target.station_id
         self.target = None
         self._reset_navigation_progress()
         return event
@@ -325,24 +346,30 @@ class TourSession:
         now = time.monotonic() if now is None else float(now)
         raw_state = str(raw_state or '').strip().lower()
         if raw_state == 'goal_pending':
-            if self.target is not None:
-                self.state = 'goal_pending'
+            if self.target is not None and self.state == 'goal_pending':
+                self.goal_reported = True
             return None
         if raw_state == 'navigating':
             if self.target is not None and self.state == 'goal_pending':
+                self.goal_reported = True
                 return self.goal_accepted(now)
-            if self.state != 'blocked' and self.target is not None:
-                self.state = 'navigating'
             return None
-        # A latched/repeated completion from the previous goal can arrive after
+        # A latched/repeated ending from the previous goal can arrive after
         # prepare_navigation() has installed the next target but before the
         # operator reports that goal as accepted.  Never apply that stale
         # terminal state to a goal which is still pending.
-        if (
-            raw_state == 'complete'
-            and self.target is not None
-            and self.state in ('navigating', 'blocked')
-        ):
+        active = self.target is not None and (
+            self.state in ('navigating', 'blocked')
+            or (self.state == 'goal_pending' and self.goal_reported)
+        )
+        if not active:
+            return None
+        # Someone else, such as the waypoint editor, stopped this drive.
+        if raw_state == 'idle':
+            return self.mark_cancelled(now)
+        if raw_state == 'paused':
+            return self.mark_paused(now)
+        if raw_state == 'complete':
             remaining = self._distance_to(self.target)
             self.remaining_distance_m = remaining
             if remaining > self.arrival_tolerance_m:
@@ -359,6 +386,8 @@ class TourSession:
                 self.touring = False
             else:
                 self.current_exhibit = target.station_id
+                self.arrived_at = now
+                self._failures = ('', 0)
                 self.state = 'at_exhibit'
                 event = self._emit(
                     'arrived',
@@ -370,8 +399,7 @@ class TourSession:
             self._reset_navigation_progress()
             return event
         if raw_state == 'rejected' or raw_state.startswith('failed'):
-            if self.target is not None:
-                return self.mark_failed(raw_state, now)
+            return self.mark_failed(raw_state, now)
         return None
 
     def update_pose(self, x: float, y: float, yaw: float = 0.0) -> None:
@@ -453,13 +481,28 @@ class TourSession:
         ]
         if not available:
             return None
+        # A stop that was interrupted or failed is still the next stop.
+        pending = self.failed_station_id
+        if self.target is not None and not self.target.is_dock:
+            pending = self.target.station_id
+        if pending in available:
+            return pending
         anchor = self.current_exhibit
-        if not anchor and self.target is not None and not self.target.is_dock:
-            anchor = self.target.station_id
         if not anchor or anchor not in available:
             return available[0]
         index = available.index(anchor) + 1
         return available[index] if index < len(available) else None
+
+    def just_arrived(
+        self, guard_s: float = 2.0, now: Optional[float] = None
+    ) -> bool:
+        """Return whether a Next press is probably left over from the drive."""
+        now = time.monotonic() if now is None else float(now)
+        return (
+            self.state == 'at_exhibit'
+            and self.arrived_at is not None
+            and now - self.arrived_at < guard_s
+        )
 
     def mark_tour_complete(
         self, now: Optional[float] = None
@@ -517,6 +560,7 @@ class TourSession:
             'nearest_distance_m': self.nearest_distance_m,
             'remaining_distance_m': self.remaining_distance_m,
             'is_touring': self.touring,
+            'failed_exhibit': self.failed_station_id,
             'tour_progress': f'{progress}/{len(available)}',
             'available_count': len(available),
             'exhibits': [dict(item) for item in self.exhibits],

@@ -124,6 +124,7 @@ class OperatorBackend(Node):
         }.get(str(self.get_parameter('mode').value), OperatorStatus.MODE_IDLE)
         self.active_map = str(self.get_parameter('active_map').value)
         self.navigation_state = 'idle'
+        self.status_lock = threading.Lock()
         self.active_operation = ''
         self.localization_recovery_active = False
         self.localization_recovery_status = 'Not running'
@@ -707,6 +708,12 @@ class OperatorBackend(Node):
         self.localization_recovery_status = message.data
 
     def _publish_status(self) -> None:
+        # Timer and goal callbacks run on different threads. Reading the state
+        # and publishing it under one lock keeps its changes in order.
+        with self.status_lock:
+            self._publish_status_locked()
+
+    def _publish_status_locked(self) -> None:
         message = OperatorStatus()
         pose_frame, pose_x, pose_y, pose_yaw = self._status_pose()
         message.header.stamp = self.get_clock().now().to_msg()
@@ -1558,10 +1565,12 @@ class OperatorBackend(Node):
                 future = self.navigate_client.send_goal_async(goal)
             self.goal_generation += 1
             generation = self.goal_generation
+            # Set and report the state before acceptance can arrive.
+            self.navigation_state = 'goal_pending'
+            self._publish_status()
             future.add_done_callback(
                 lambda done: self._goal_started(done, generation)
             )
-            self.navigation_state = 'goal_pending'
             response.success = True
             response.message = (
                 f'navigating with {len(route_points)} route pose(s): '
@@ -1582,10 +1591,10 @@ class OperatorBackend(Node):
             future = self.patrol_client.send_goal_async(goal)
             self.goal_generation += 1
             generation = self.goal_generation
+            self.navigation_state = 'patrolling'
             future.add_done_callback(
                 lambda done: self._goal_started(done, generation)
             )
-            self.navigation_state = 'patrolling'
         response.success = True
         response.message = self.navigation_state
         return response
@@ -1609,6 +1618,7 @@ class OperatorBackend(Node):
                 return
             if not handle.accepted:
                 self.navigation_state = 'rejected'
+                self._publish_status()
                 return
             if self.cancel_requested or self.navigation_state not in (
                 'goal_pending',
@@ -1619,6 +1629,8 @@ class OperatorBackend(Node):
             if self.navigation_state == 'goal_pending':
                 self.navigation_state = 'navigating'
             self.current_goal_handle = handle
+            # Report it now: a short drive can end before the next timer tick.
+            self._publish_status()
             result = handle.get_result_async()
             result.add_done_callback(
                 lambda done: self._goal_finished(done, generation)
@@ -1626,16 +1638,26 @@ class OperatorBackend(Node):
         except Exception as error:
             if generation == self.goal_generation:
                 self.navigation_state = f'failed: {error}'
+                self._publish_status()
 
     def _goal_finished(self, future, generation: int) -> None:
         if generation != self.goal_generation:
             return
         try:
             result = future.result()
-            self.navigation_state = 'complete' if result.status == 4 else 'idle'
+            # Stop, pause and mode changes bump the generation, so any other
+            # ending of the current goal is a drive that failed.
+            if result.status == 4:
+                self.navigation_state = 'complete'
+            else:
+                self.navigation_state = 'failed'
+                self.get_logger().warning(
+                    f'Navigation ended with status {result.status}'
+                )
         except Exception as error:
             self.navigation_state = f'failed: {error}'
         self.current_goal_handle = None
+        self._publish_status()
 
     def _set_mode_service(self, request, response):
         if not self._lease_valid(request.lease_id):

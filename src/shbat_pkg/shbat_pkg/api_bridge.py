@@ -24,7 +24,10 @@ Author: Sahabat Robot Team
 import rclpy
 from rclpy.node import Node
 from rclpy.action import ActionClient
-from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.callback_groups import (
+    MutuallyExclusiveCallbackGroup,
+    ReentrantCallbackGroup,
+)
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
@@ -213,7 +216,8 @@ class APIBridgeNode(Node):
             '/operator/status',
             self.operator_status_callback,
             10,
-            callback_group=self.callback_group,
+            # One at a time, so state changes are handled in order.
+            callback_group=MutuallyExclusiveCallbackGroup(),
         )
         
         # Timer for stuck detection and status publishing
@@ -400,7 +404,9 @@ class APIBridgeNode(Node):
         deadline = time.monotonic() + timeout
         with self.navigation_state_condition:
             while time.monotonic() < deadline:
-                if self.tour.state in ('navigating', 'blocked'):
+                if self.tour.state in (
+                    'navigating', 'blocked', 'at_exhibit', 'docked'
+                ):
                     event = self.tour.latest_event
                     if event and event['id'] > event_id:
                         return dict(event)
@@ -426,7 +432,11 @@ class APIBridgeNode(Node):
         with self.operator_command_lock:
             set_id = ''
             waypoint_id = ''
-            previous_event_id = 0
+            with self.tour_lock:
+                previous_event_id = (
+                    self.tour.latest_event['id']
+                    if self.tour.latest_event else 0
+                )
             if command == PatrolCommand.Request.NAVIGATE:
                 unhealthy = self._navigation_unhealthy_reasons(
                     bypass_localization=bypass_localization
@@ -454,10 +464,6 @@ class APIBridgeNode(Node):
                         )
                     except TourConfigurationError as error:
                         raise ValueError(str(error)) from error
-                    previous_event_id = (
-                        self.tour.latest_event['id']
-                        if self.tour.latest_event else 0
-                    )
                     self.tour.prepare_navigation(
                         target,
                         touring=touring,
@@ -472,14 +478,18 @@ class APIBridgeNode(Node):
                     ):
                         raise ValueError('There is no active navigation to pause')
 
-            lease_request = ControlLease.Request()
-            lease_request.action = ControlLease.Request.ACQUIRE
-            lease_request.client_id = 'sahabot'
-            lease = self._call_service(
-                self.operator_lease_client, lease_request
-            )
-            if not lease.success:
-                raise RuntimeError(lease.message or 'Control lease denied')
+            try:
+                lease_request = ControlLease.Request()
+                lease_request.action = ControlLease.Request.ACQUIRE
+                lease_request.client_id = 'sahabot'
+                lease = self._call_service(
+                    self.operator_lease_client, lease_request
+                )
+                if not lease.success:
+                    raise RuntimeError(lease.message or 'Control lease denied')
+            except RuntimeError as error:
+                self._fail_unsent_goal(command, error)
+                raise
 
             try:
                 patrol_request = PatrolCommand.Request()
@@ -488,9 +498,13 @@ class APIBridgeNode(Node):
                 patrol_request.waypoint_id = waypoint_id
                 patrol_request.loop = False
                 patrol_request.lease_id = lease.lease_id
-                result = self._call_service(
-                    self.operator_patrol_client, patrol_request
-                )
+                try:
+                    result = self._call_service(
+                        self.operator_patrol_client, patrol_request
+                    )
+                except RuntimeError as error:
+                    self._fail_unsent_goal(command, error)
+                    raise
                 if not result.success:
                     with self.tour_lock:
                         self.tour.mark_failed(result.message)
@@ -504,10 +518,14 @@ class APIBridgeNode(Node):
                     )
                 elif command == PatrolCommand.Request.PAUSE:
                     with self.tour_lock:
-                        interaction = self.tour.mark_paused()
+                        interaction = self._stopped_event(
+                            'navigation_paused', previous_event_id
+                        ) or self.tour.mark_paused()
                 elif command == PatrolCommand.Request.STOP:
                     with self.tour_lock:
-                        interaction = self.tour.mark_cancelled()
+                        interaction = self._stopped_event(
+                            'navigation_cancelled', previous_event_id
+                        ) or self.tour.mark_cancelled()
                 with self.tour_lock:
                     tour_status = self.tour.status_dict()
                 return {
@@ -527,6 +545,33 @@ class APIBridgeNode(Node):
                     )
                 except RuntimeError as error:
                     self.get_logger().warn(str(error))
+
+    def _fail_unsent_goal(self, command: int, error: Exception) -> None:
+        """Free the tour when its goal never got an answer."""
+        if command != PatrolCommand.Request.NAVIGATE:
+            return
+        with self.tour_lock:
+            # If the operator has reported it, the robot may really be driving.
+            if self.tour.state == 'goal_pending' and not self.tour.goal_reported:
+                self.tour.mark_failed(str(error))
+
+    def _stopped_event(self, event_type: str, after_id: int):
+        """Reuse the event if the status message already announced it."""
+        event = self.tour.latest_event
+        if event and event['type'] == event_type and event['id'] > after_id:
+            return dict(event)
+        return None
+
+    def _ignored_press(self):
+        """Answer a repeated Next press without moving the robot."""
+        with self.tour_lock:
+            return {
+                'success': True,
+                'ignored': True,
+                'message': 'Next was already pressed',
+                'interaction': None,
+                'tour': self.tour.status_dict(),
+            }
 
     def _navigation_unhealthy_reasons(
         self,
@@ -556,24 +601,32 @@ class APIBridgeNode(Node):
         bypass_localization: bool = False,
     ):
         """Navigate to the next available exhibit and then wait there."""
-        self.refresh_tour_catalog()
-        with self.tour_lock:
-            station_id = self.tour.next_station_id()
-            if station_id is None:
-                interaction = self.tour.mark_tour_complete()
-                return {
-                    'success': True,
-                    'complete': True,
-                    'message': interaction['text'],
-                    'interaction': interaction,
-                    'tour': self.tour.status_dict(),
-                }
-        return self.operator_patrol_command(
-            PatrolCommand.Request.NAVIGATE,
-            station_id,
-            touring=True if start_tour else None,
-            bypass_localization=bypass_localization,
-        )
+        # Presses made while one is being handled are dropped, never queued.
+        if not self.operator_command_lock.acquire(blocking=False):
+            return self._ignored_press()
+        try:
+            self.refresh_tour_catalog()
+            with self.tour_lock:
+                if self.tour.just_arrived():
+                    return self._ignored_press()
+                station_id = self.tour.next_station_id()
+                if station_id is None:
+                    interaction = self.tour.mark_tour_complete()
+                    return {
+                        'success': True,
+                        'complete': True,
+                        'message': interaction['text'],
+                        'interaction': interaction,
+                        'tour': self.tour.status_dict(),
+                    }
+            return self.operator_patrol_command(
+                PatrolCommand.Request.NAVIGATE,
+                station_id,
+                touring=True if start_tour else None,
+                bypass_localization=bypass_localization,
+            )
+        finally:
+            self.operator_command_lock.release()
 
     def resume_tour_navigation(self, *, bypass_localization: bool = False):
         """Resume only the interrupted target, never the whole waypoint set."""
