@@ -168,3 +168,93 @@ def test_dock_is_optional_and_not_part_of_exhibit_order():
     dock = session.resolve_dock()
     assert dock.is_dock
     assert session.next_station_id() == 'station-1'
+
+
+def touring_session():
+    """Return a six-stop session standing at the first exhibit."""
+    session = TourSession(profile='test', arrival_tolerance_m=0.5)
+    session.configure(
+        'dummy', 'one', [waypoint(i, x=10.0 * i) for i in range(1, 7)]
+    )
+    drive(session, 'station-1', now=0.0)
+    session.update_pose(10.0, 0.0)
+    session.observe_navigation_state('complete', now=1.0)
+    assert session.state == 'at_exhibit'
+    return session
+
+
+def drive(session, station_id, now):
+    """Start one drive the way the bridge and the operator do."""
+    session.prepare_navigation(session.resolve_station(station_id), now=now)
+    session.observe_navigation_state('goal_pending', now=now)
+    session.observe_navigation_state('navigating', now=now)
+
+
+def test_failed_drive_releases_the_tour_and_next_retries_the_same_stop():
+    """A failed drive must neither freeze the tour nor skip an exhibit."""
+    session = touring_session()
+    drive(session, 'station-2', now=10.0)
+
+    event = session.observe_navigation_state('failed', now=20.0)
+    assert event['type'] == 'navigation_failed'
+    assert 'Press Next' in event['text']
+    assert session.target is None
+    assert session.next_station_id() == 'station-2'
+
+    drive(session, 'station-2', now=30.0)
+    event = session.observe_navigation_state('failed', now=40.0)
+    assert 'operator' in event['text']
+    assert session.observe_navigation_state('failed', now=41.0) is None
+
+
+def test_old_failure_does_not_fail_the_retry():
+    """The previous goal's latched state is not about the new goal."""
+    session = touring_session()
+    drive(session, 'station-2', now=10.0)
+    session.observe_navigation_state('failed', now=20.0)
+    session.prepare_navigation(session.resolve_station('station-2'), now=30.0)
+
+    assert session.observe_navigation_state('failed', now=30.1) is None
+    session.observe_navigation_state('goal_pending', now=30.2)
+    assert session.observe_navigation_state('rejected', now=30.3) is not None
+
+
+def test_drive_that_ends_before_navigating_is_seen_still_arrives():
+    """A very short drive can go from pending straight to complete."""
+    session = touring_session()
+    session.prepare_navigation(session.resolve_station('station-2'), now=10.0)
+    session.observe_navigation_state('goal_pending', now=10.1)
+    session.update_pose(20.0, 0.0)
+    event = session.observe_navigation_state('complete', now=10.2)
+    assert event['type'] == 'arrived'
+
+
+def test_stop_from_another_screen_is_not_a_failure():
+    """The waypoint editor can stop or pause a tour drive."""
+    session = touring_session()
+    drive(session, 'station-2', now=10.0)
+    assert session.observe_navigation_state('paused', now=11.0)['type'] == (
+        'navigation_paused'
+    )
+    assert session.observe_navigation_state('paused', now=11.5) is None
+    drive(session, 'station-2', now=12.0)
+    assert session.observe_navigation_state('idle', now=13.0)['type'] == (
+        'navigation_cancelled'
+    )
+    assert session.observe_navigation_state('idle', now=13.5) is None
+
+
+def test_next_after_pausing_the_first_drive_does_not_skip_it():
+    """An interrupted first leg is still the next stop."""
+    session = TourSession(profile='test')
+    session.configure('dummy', 'one', [waypoint(1, x=5.0), waypoint(2, x=9.0)])
+    drive(session, 'station-1', now=0.0)
+    session.mark_paused(now=1.0)
+    assert session.next_station_id() == 'station-1'
+
+
+def test_leftover_press_guard_only_covers_the_moment_of_arrival():
+    """Ignore Next for two seconds after arriving, then accept it."""
+    session = touring_session()
+    assert session.just_arrived(now=2.9)
+    assert not session.just_arrived(now=3.1)

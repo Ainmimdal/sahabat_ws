@@ -52,6 +52,13 @@ def backend_harness(generation=1):
     backend.navigation_state = 'goal_pending'
     backend.cancel_requested = False
     backend.current_goal_handle = None
+    backend.published = []
+    backend._publish_status = lambda: backend.published.append(
+        backend.navigation_state
+    )
+    backend.get_logger = lambda: SimpleNamespace(
+        warning=lambda _message: None
+    )
     return backend
 
 
@@ -82,3 +89,16 @@ def test_stale_goal_result_cannot_overwrite_replacement_state():
 
     assert backend.navigation_state == 'goal_pending'
     assert backend.current_goal_handle == 'replacement-goal'
+
+
+def test_each_goal_change_is_published_at_once():
+    """A short drive must not finish between two status timer ticks."""
+    for status, ending in ((4, 'complete'), (6, 'failed'), (5, 'failed')):
+        backend = backend_harness()
+        handle = FakeGoalHandle()
+        OperatorBackend._goal_started(
+            backend, FakeFuture(handle), generation=1
+        )
+        handle.result_callback(FakeFuture(SimpleNamespace(status=status)))
+        assert backend.published == ['navigating', ending]
+        assert backend.current_goal_handle is None
