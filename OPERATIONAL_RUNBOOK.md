@@ -447,7 +447,7 @@ Not yet tested on the robot. In saved-map mode autonomous driving is limited
 to 0.3 m/s. `collision_monitor` sits between the velocity smoother and the
 arbiter and slows the robot to a stop as something in front gets close. When
 blocked, the robot clears its costmaps and waits. It gives
-up after 30 s without moving 0.3 m and the trip reads `failed`. It never spins
+up after 60 s without moving 0.3 m and the trip reads `failed`. It never spins
 or backs up, so if it stops too close to something staff must move it with the
 joystick. The operator status reads `blocked`
 until it has moved 0.3 m.
@@ -466,7 +466,7 @@ First test, with the gallery closed and one person at the emergency stop:
    side. Record the stopping gap. Do not go on if it is under 0.15 m.
 4. Drive through each doorway on the tour. It must not stall there.
 5. Stand in a corridor for 15 s, then step away. It must wait, then carry on.
-   Then stand there for a minute. It must give up after about 30 to 40 s.
+   Then stand there for two minutes. It must give up after 60 to 70 s.
 
 ### Known-good Nav2 motion baseline
 

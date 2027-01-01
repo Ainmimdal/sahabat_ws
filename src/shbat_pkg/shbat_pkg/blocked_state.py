@@ -7,7 +7,7 @@ class BlockedState:
     """Blocked from a new Nav2 recovery until the robot moves again."""
 
     def __init__(
-        self, clear_distance: float = 0.3, give_up_after: float = 30.0
+        self, clear_distance: float = 0.3, give_up_after: float = 60.0
     ) -> None:
         """Set the distance that unblocks and the longest wait in seconds."""
         self.clear_distance = clear_distance

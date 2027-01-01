@@ -21,7 +21,7 @@ def test_trees_wait_without_spin_or_backup(name):
     outer = next(root.iter('RecoveryNode'))
     wait = next(root.iter('Wait'))
     assert int(outer.get('number_of_retries')) * float(
-        wait.get('wait_duration')) > 30
+        wait.get('wait_duration')) > BlockedState().give_up_after
 
 
 def test_monitor_slows_navigation_and_fits_doorways():

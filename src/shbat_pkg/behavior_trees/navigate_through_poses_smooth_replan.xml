@@ -8,12 +8,12 @@
   does not hold the robot on a tight turn; the final goal is never removed.
   When blocked, clear the costmaps and wait for people to move. Never spin or
   back up: the lidar only covers the front half. The operator
-  backend cancels a goal that stays blocked for 30 s; the 20 waits of 3 s only
+  backend cancels a goal that stays blocked for 60 s; the 40 waits of 3 s only
   bound the whole trip.
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
-    <RecoveryNode number_of_retries="20" name="NavigateRecovery">
+    <RecoveryNode number_of_retries="40" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithPreferredRoute">
         <RateController hz="1.0" name="RateControllerComputeRoute">
           <RecoveryNode number_of_retries="1" name="RecoveryComputeRoute">
