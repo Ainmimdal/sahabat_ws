@@ -119,6 +119,8 @@ class TourSession:
         # True once the operator has reported the current goal. Until then its
         # status messages still describe the previous goal.
         self.goal_reported = False
+        # The operator reports a blocked way until the robot moves again.
+        self._operator_blocked = False
         self.failed_station_id = ''
         self._failures: tuple[str, int] = ('', 0)
         self.arrived_at: Optional[float] = None
@@ -269,6 +271,7 @@ class TourSession:
         self.blocked_announced = False
         self._resume_pending = bool(resumed)
         self.goal_reported = False
+        self._operator_blocked = False
         self.failed_station_id = ''
         self.arrived_at = None
         if touring is not None:
@@ -353,6 +356,7 @@ class TourSession:
             if self.target is not None and self.state == 'goal_pending':
                 self.goal_reported = True
                 return self.goal_accepted(now)
+            self._operator_blocked = False
             return None
         # A latched/repeated ending from the previous goal can arrive after
         # prepare_navigation() has installed the next target but before the
@@ -364,6 +368,11 @@ class TourSession:
         )
         if not active:
             return None
+        if raw_state == 'blocked':
+            if self.state == 'goal_pending':
+                self.goal_accepted(now)
+            self._operator_blocked = True
+            return self.tick(now=now)
         # Someone else, such as the waypoint editor, stopped this drive.
         if raw_state == 'idle':
             return self.mark_cancelled(now)
@@ -435,6 +444,7 @@ class TourSession:
         if self.target is None or self.state not in ('navigating', 'blocked'):
             return None
 
+        is_stuck = is_stuck or self._operator_blocked
         self.remaining_distance_m = self._distance_to(self.target)
         if is_stuck and not self.blocked_announced:
             self.blocked_announced = True
