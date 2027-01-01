@@ -1,5 +1,7 @@
 """Focused tests for deterministic saved route-graph planning."""
 
+from pathlib import Path
+
 import pytest
 
 from shbat_pkg.route_graph import (
@@ -8,6 +10,7 @@ from shbat_pkg.route_graph import (
     nearest_waypoint_id,
     plan_route,
 )
+import yaml
 
 
 WAYPOINTS = [
@@ -208,3 +211,33 @@ def test_joining_at_a_route_point_does_not_repeat_it():
     route = plan_route(nodes, links, 'robot', 'c')
 
     assert [item['id'] for item in route] == ['robot-join', 'v2', 'c']
+
+
+def test_straight_tour_links_every_stop_without_detours():
+    path = (
+        Path(__file__).resolve().parents[3]
+        / 'maps/waypoint_sets/gallerysq4/straight-tour.yaml'
+    )
+    if not path.is_file():
+        pytest.skip('gallery maps are not in this checkout')
+    data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    names = {
+        item['id']: item['name']
+        for item in data['waypoints'] if item['enabled']
+    }
+
+    passed = {}
+    for source in names:
+        for target in names:
+            if source != target:
+                route = plan_route(
+                    data['waypoints'], data['segments'], source, target
+                )
+                assert route[-1]['id'] == target
+                passed[names[source][-1] + names[target][-1]] = [
+                    item['id'] for item in route[:-1] if item['id'] in names
+                ]
+
+    assert len(passed) == 30
+    for trip in ('21', '12', '32', '23', '42', '24', '31', '13', '41', '14'):
+        assert passed[trip] == []

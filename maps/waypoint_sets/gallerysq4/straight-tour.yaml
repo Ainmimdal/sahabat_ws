@@ -1,5 +1,5 @@
 name: Straight Tour
-revision: 1
+revision: 3
 waypoints:
 - id: '1'
   name: waypoint_1
@@ -43,11 +43,39 @@ waypoints:
   yaw: -1.983
   dwell_seconds: 0.0
   enabled: true
+- id: junction-hall
+  name: junction_hall
+  x: 0.1
+  y: 5.45
+  yaw: 0.0
+  dwell_seconds: 0.0
+  enabled: false
+- id: junction-walls
+  name: junction_walls
+  x: -1.75
+  y: 7.3
+  yaw: 0.0
+  dwell_seconds: 0.0
+  enabled: false
+- id: junction-hallway-south
+  name: junction_hallway_south
+  x: 1.24
+  y: 14.14
+  yaw: 0.0
+  dwell_seconds: 0.0
+  enabled: false
+- id: junction-hallway-north
+  name: junction_hallway_north
+  x: 6.75
+  y: 24.55
+  yaw: 0.0
+  dwell_seconds: 0.0
+  enabled: false
 segments:
-- id: waypoint_1-to-waypoint_2
-  name: waypoint_1 to waypoint_2
+- id: waypoint_1-to-junction_hall
+  name: waypoint_1 to junction_hall
   from_waypoint_id: '1'
-  to_waypoint_id: '2'
+  to_waypoint_id: junction-hall
   bidirectional: true
   enabled: true
   via_points:
@@ -58,27 +86,20 @@ segments:
     yaw: 1.423
     dwell_seconds: 0.0
     enabled: true
-  - id: rp-002
-    name: rp-002
-    x: 0.2
-    y: 5.5
-    yaw: 0.323
-    dwell_seconds: 0.0
-    enabled: true
-- id: waypoint_2-to-waypoint_3
-  name: waypoint_2 to waypoint_3
-  from_waypoint_id: '2'
-  to_waypoint_id: 5a6bea3dedaa410ab4ee8f9fb37c8379
+- id: junction_hall-to-waypoint_2
+  name: junction_hall to waypoint_2
+  from_waypoint_id: junction-hall
+  to_waypoint_id: '2'
+  bidirectional: true
+  enabled: true
+  via_points: []
+- id: junction_hall-to-junction_walls
+  name: junction_hall to junction_walls
+  from_waypoint_id: junction-hall
+  to_waypoint_id: junction-walls
   bidirectional: true
   enabled: true
   via_points:
-  - id: rp-003
-    name: rp-003
-    x: 0.2
-    y: 5.4
-    yaw: 3.079
-    dwell_seconds: 0.0
-    enabled: true
   - id: rp-004
     name: rp-004
     x: -1.4
@@ -86,6 +107,13 @@ segments:
     yaw: 2.105
     dwell_seconds: 0.0
     enabled: true
+- id: junction_walls-to-waypoint_3
+  name: junction_walls to waypoint_3
+  from_waypoint_id: junction-walls
+  to_waypoint_id: 5a6bea3dedaa410ab4ee8f9fb37c8379
+  bidirectional: true
+  enabled: true
+  via_points:
   - id: rp-005
     name: rp-005
     x: -2.85
@@ -93,20 +121,13 @@ segments:
     yaw: 2.746
     dwell_seconds: 0.0
     enabled: true
-- id: waypoint_3-to-waypoint_4
-  name: waypoint_3 to waypoint_4
-  from_waypoint_id: 5a6bea3dedaa410ab4ee8f9fb37c8379
-  to_waypoint_id: '3'
+- id: junction_walls-to-junction_hallway_south
+  name: junction_walls to junction_hallway_south
+  from_waypoint_id: junction-walls
+  to_waypoint_id: junction-hallway-south
   bidirectional: true
   enabled: true
   via_points:
-  - id: rp-006
-    name: rp-006
-    x: -1.63
-    y: 7.77
-    yaw: 1.146
-    dwell_seconds: 0.0
-    enabled: true
   - id: rp-007
     name: rp-007
     x: -0.67
@@ -121,13 +142,13 @@ segments:
     yaw: 1.146
     dwell_seconds: 0.0
     enabled: true
-  - id: rp-009
-    name: rp-009
-    x: 1.24
-    y: 14.14
-    yaw: 0.073
-    dwell_seconds: 0.0
-    enabled: true
+- id: junction_hallway_south-to-waypoint_4
+  name: junction_hallway_south to waypoint_4
+  from_waypoint_id: junction-hallway-south
+  to_waypoint_id: '3'
+  bidirectional: true
+  enabled: true
+  via_points:
   - id: rp-010
     name: rp-010
     x: 2.75
@@ -142,10 +163,10 @@ segments:
     yaw: -0.295
     dwell_seconds: 0.0
     enabled: true
-- id: waypoint_4-to-waypoint_5
-  name: waypoint_4 to waypoint_5
+- id: waypoint_4-to-junction_hallway_north
+  name: waypoint_4 to junction_hallway_north
   from_waypoint_id: '3'
-  to_waypoint_id: wp-1
+  to_waypoint_id: junction-hallway-north
   bidirectional: true
   enabled: true
   via_points:
@@ -198,13 +219,13 @@ segments:
     yaw: 2.066
     dwell_seconds: 0.0
     enabled: true
-  - id: rp-019
-    name: rp-019
-    x: 6.75
-    y: 24.55
-    yaw: 1.571
-    dwell_seconds: 0.0
-    enabled: true
+- id: junction_hallway_north-to-waypoint_5
+  name: junction_hallway_north to waypoint_5
+  from_waypoint_id: junction-hallway-north
+  to_waypoint_id: wp-1
+  bidirectional: true
+  enabled: true
+  via_points:
   - id: rp-020
     name: rp-020
     x: 6.75
@@ -518,6 +539,41 @@ segments:
     x: 4.2
     y: 13.65
     yaw: -0.295
+    dwell_seconds: 0.0
+    enabled: true
+- id: junction_hallway_north-to-junction_hallway_south
+  name: junction_hallway_north to junction_hallway_south
+  from_waypoint_id: junction-hallway-north
+  to_waypoint_id: junction-hallway-south
+  bidirectional: true
+  enabled: true
+  via_points:
+  - id: rp-039
+    name: rp-039
+    x: 5.39
+    y: 22.96
+    yaw: 0.0
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-040
+    name: rp-040
+    x: 4.29
+    y: 20.57
+    yaw: 0.0
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-041
+    name: rp-041
+    x: 3.2
+    y: 18.19
+    yaw: 0.0
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-042
+    name: rp-042
+    x: 2.1
+    y: 15.8
+    yaw: 0.0
     dwell_seconds: 0.0
     enabled: true
 settings:
