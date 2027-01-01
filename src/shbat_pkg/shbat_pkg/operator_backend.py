@@ -43,6 +43,7 @@ from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 import yaml
 
+from .blocked_state import BlockedState
 from .route_graph import attach_to_route, nearest_waypoint_id, plan_route
 from .route_graph import RouteNotFound
 from .waypoint_store import WaypointStore
@@ -123,6 +124,7 @@ class OperatorBackend(Node):
             'operations': OperatorStatus.MODE_OPERATIONS,
         }.get(str(self.get_parameter('mode').value), OperatorStatus.MODE_IDLE)
         self.active_map = str(self.get_parameter('active_map').value)
+        self.blocked_state = BlockedState()
         self.navigation_state = 'idle'
         self.active_operation = ''
         self.localization_recovery_active = False
@@ -713,7 +715,13 @@ class OperatorBackend(Node):
         message.header.frame_id = pose_frame
         message.mode = self.mode
         message.active_map = self.active_map
-        message.navigation_state = self.navigation_state
+        # Reported only: internally a blocked goal is still 'navigating'.
+        message.navigation_state = (
+            'blocked'
+            if self.navigation_state == 'navigating'
+            and self.blocked_state.blocked
+            else self.navigation_state
+        )
         message.emergency_stop = self.estop_active
         message.motor_enabled = self.motor_enabled
         message.control_owner = self.lease_owner
@@ -1548,14 +1556,20 @@ class OperatorBackend(Node):
                     return response
                 goal = NavigateThroughPoses.Goal()
                 goal.poses = self._route_poses(route_points)
-                future = self.route_client.send_goal_async(goal)
+                future = self.route_client.send_goal_async(
+                    goal,
+                    feedback_callback=self._navigation_feedback()
+                )
             else:
                 if not self.navigate_client.wait_for_server(timeout_sec=1.0):
                     response.message = 'NavigateToPose action unavailable'
                     return response
                 goal = NavigateToPose.Goal()
                 goal.pose = self._pose_from_waypoint(selected)
-                future = self.navigate_client.send_goal_async(goal)
+                future = self.navigate_client.send_goal_async(
+                    goal,
+                    feedback_callback=self._navigation_feedback()
+                )
             self.goal_generation += 1
             generation = self.goal_generation
             future.add_done_callback(
@@ -1599,6 +1613,23 @@ class OperatorBackend(Node):
         pose.pose.orientation.z = math.sin(waypoint.pose.theta / 2.0)
         pose.pose.orientation.w = math.cos(waypoint.pose.theta / 2.0)
         return pose
+
+    def _navigation_feedback(self):
+        """Return a callback that tracks whether the new goal is blocked."""
+        # A fresh object per goal, so late feedback from the old one is inert.
+        state = self.blocked_state = BlockedState()
+
+        def update(message) -> None:
+            feedback = message.feedback
+            position = feedback.current_pose.pose.position
+            was_blocked = state.blocked
+            state.update(
+                feedback.number_of_recoveries, position.x, position.y
+            )
+            if state is self.blocked_state and state.blocked != was_blocked:
+                self._publish_status()
+
+        return update
 
     def _goal_started(self, future, generation: int) -> None:
         try:

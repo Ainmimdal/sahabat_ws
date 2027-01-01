@@ -441,6 +441,31 @@ In the canonical operations launch, `/cmd_vel` should list only
 `/command_arbiter`. The base-controller startup log must also show the motor
 acceleration and deceleration register readback before the motor test begins.
 
+### Driving around people
+
+Not yet tested on the robot. In saved-map mode autonomous driving is limited
+to 0.3 m/s. `collision_monitor` sits between the velocity smoother and the
+arbiter and slows the robot to a stop as something in front gets close. When
+blocked, the robot clears its costmaps and waits (at least two minutes in total
+per trip) and never spins or backs up, so if it stops too close to something
+staff must move it with the joystick. The operator status reads `blocked`
+until it has moved 0.3 m.
+
+Limits: the lidar sees the front half only, about 0.34 m above the floor, and a
+lost `/scan` does not stop the robot by itself. Joystick, remote and
+localization-recovery motion do not pass through the monitor.
+
+First test, with the gallery closed and one person at the emergency stop:
+
+1. Check `ros2 pkg prefix nav2_collision_monitor` finds the package. Build,
+   launch, and check `ros2 lifecycle get /collision_monitor` says `active`.
+2. With the wheels off the floor, send a short goal and hold a box 0.4 m in
+   front. `/cmd_vel_nav_smoothed` must drop to zero, and return when removed.
+3. On the floor, drive at a large box, then at a person who steps in from the
+   side. Record the stopping gap. Do not go on if it is under 0.15 m.
+4. Drive through each doorway on the tour. It must not stall there.
+5. Stand in a corridor for 30 s, then step away. It must wait, then carry on.
+
 ### Known-good Nav2 motion baseline
 
 The following values in `config/nav2_odom_only.yaml` produced good supervised

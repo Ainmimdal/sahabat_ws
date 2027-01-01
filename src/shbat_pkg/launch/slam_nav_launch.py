@@ -1026,6 +1026,7 @@ def generate_launch_description():
         'bt_navigator',
         'waypoint_follower',
         'velocity_smoother',
+        'collision_monitor',
     ]
 
     nav2_controller = Node(
@@ -1092,8 +1093,26 @@ def generate_launch_description():
         parameters=nav2_parameters,
         remappings=[
             ('cmd_vel', 'cmd_vel_nav'),
-            ('cmd_vel_smoothed', smoothed_cmd_topic)
+            ('cmd_vel_smoothed', 'cmd_vel_nav_unchecked')
         ]
+    )
+
+    # Slows and stops autonomous motion in front of people. If it is not
+    # running, no autonomous command reaches the arbiter.
+    nav2_collision_monitor = Node(
+        package='nav2_collision_monitor',
+        executable='collision_monitor',
+        name='collision_monitor',
+        output='screen',
+        parameters=[
+            os.path.join(
+                pkg_share, 'config', 'collision_monitor_operator.yaml'
+            ),
+            {
+                'cmd_vel_in_topic': 'cmd_vel_nav_unchecked',
+                'cmd_vel_out_topic': smoothed_cmd_topic,
+            },
+        ],
     )
 
     nav2_lifecycle_manager = Node(
@@ -1257,6 +1276,7 @@ def generate_launch_description():
         nav2_bt_navigator,
         nav2_waypoint_follower,
         nav2_velocity_smoother,
+        nav2_collision_monitor,
         nav2_lifecycle_manager,
 
         # RViz

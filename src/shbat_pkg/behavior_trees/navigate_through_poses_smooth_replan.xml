@@ -6,10 +6,13 @@
   than aborting the goal: SmoothPath only writes {path} on success.
   A via point counts as passed within 0.7 m, so a point beside a wall end
   does not hold the robot on a tight turn; the final goal is never removed.
+  When blocked, clear the costmaps and wait for people to move. Never spin or
+  back up: the lidar only covers the front half. 24 waits of 5 s give at least
+  two minutes before the goal fails; the count covers the whole trip.
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
-    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+    <RecoveryNode number_of_retries="24" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithPreferredRoute">
         <RateController hz="1.0" name="RateControllerComputeRoute">
           <RecoveryNode number_of_retries="1" name="RecoveryComputeRoute">
@@ -58,22 +61,15 @@
       </PipelineSequence>
       <ReactiveFallback name="FallbackRecoveries">
         <GoalUpdated/>
-        <RoundRobin name="RecoveryActions">
-          <Sequence name="ClearingActions">
-            <ClearEntireCostmap
-              name="ClearLocalCostmap-Subtree"
-              service_name="local_costmap/clear_entirely_local_costmap"/>
-            <ClearEntireCostmap
-              name="ClearGlobalCostmap-Subtree"
-              service_name="global_costmap/clear_entirely_global_costmap"/>
-          </Sequence>
-          <Spin name="SpinRecovery" spin_dist="1.57"/>
-          <Wait name="WaitRecovery" wait_duration="5"/>
-          <BackUp
-            name="BackUpRecovery"
-            backup_dist="0.30"
-            backup_speed="0.05"/>
-        </RoundRobin>
+        <Sequence name="ClearAndWait">
+          <ClearEntireCostmap
+            name="ClearLocalCostmap-Subtree"
+            service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap
+            name="ClearGlobalCostmap-Subtree"
+            service_name="global_costmap/clear_entirely_global_costmap"/>
+          <Wait name="WaitForPeople" wait_duration="5"/>
+        </Sequence>
       </ReactiveFallback>
     </RecoveryNode>
   </BehaviorTree>

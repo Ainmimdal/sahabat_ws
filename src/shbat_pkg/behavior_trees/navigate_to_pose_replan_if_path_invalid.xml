@@ -3,14 +3,14 @@
 
   Compute an initial path, then recompute when the goal changes, the path
   becomes invalid, or the current path is twenty seconds old. Recovery for an
-  ordinary goal remains stationary: clear costmaps, wait briefly, then fail
-  instead of automatically spinning or backing up. If the smoothed path would
+  ordinary goal remains stationary: clear costmaps, wait for people to
+  move (24 times 5 s, so two minutes or more), then fail instead of automatically spinning or backing up. If the smoothed path would
   collide, keep following the planner's raw path rather than aborting the
   goal: SmoothPath only writes {path} on success.
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
-    <RecoveryNode number_of_retries="2" name="NavigateRecovery">
+    <RecoveryNode number_of_retries="24" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithReplanning">
         <RateController hz="1.0" name="RateControllerComputePathToPose">
           <RecoveryNode number_of_retries="1" name="RecoveryComputePathToPose">
@@ -46,13 +46,11 @@
       </PipelineSequence>
       <ReactiveFallback name="FallbackRecoveries">
         <GoalUpdated/>
-        <RoundRobin name="RecoveryActions">
-          <Sequence name="ClearingActions">
-            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
-            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
-          </Sequence>
-          <Wait name="WaitRecovery" wait_duration="5"/>
-        </RoundRobin>
+        <Sequence name="ClearAndWait">
+          <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+          <Wait name="WaitForPeople" wait_duration="5"/>
+        </Sequence>
       </ReactiveFallback>
     </RecoveryNode>
   </BehaviorTree>

@@ -1,22 +1,31 @@
+# Last check on autonomous velocity: velocity_smoother -> here -> arbiter.
+# Joystick and remote driving do not pass through it, so staff can always move
+# the robot away. The lidar covers the front half only, and a lost /scan is
+# ignored by this node rather than treated as an obstacle.
 collision_monitor:
   ros__parameters:
     use_sim_time: false
     base_frame_id: base_link
     odom_frame_id: odom
-    cmd_vel_in_topic: /cmd_vel_muxed
-    cmd_vel_out_topic: /cmd_vel
+    # slam_nav_launch.py overrides both topics.
+    cmd_vel_in_topic: cmd_vel_nav_unchecked
+    cmd_vel_out_topic: cmd_vel_nav_smoothed
     transform_tolerance: 0.3
     source_timeout: 0.5
     base_shift_correction: true
     stop_pub_timeout: 1.0
-    polygons: [StopZone]
-    StopZone:
-      type: polygon
-      points: [0.35, 0.35, 0.35, -0.35, -0.35, -0.35, -0.35, 0.35]
-      action_type: stop
+    polygons: [PersonApproach]
+    # Slow down in proportion to the time left before contact, down to zero.
+    # A fixed stop box would trap the robot in doorways.
+    PersonApproach:
+      type: circle
+      radius: 0.28
+      action_type: approach
+      time_before_collision: 1.2
+      simulation_time_step: 0.05
       max_points: 3
       visualize: true
-      polygon_pub_topic: /operator/collision_stop_zone
+      polygon_pub_topic: /operator/collision_approach_zone
       enabled: true
     observation_sources: [scan]
     scan:

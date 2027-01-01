@@ -61,7 +61,7 @@ class RobotStatus:
         return cls(**data)
     
     def is_navigating(self) -> bool:
-        return self.nav_state in ['navigating', 'patrolling']
+        return self.nav_state in ['navigating', 'blocked', 'patrolling']
     
     def is_idle(self) -> bool:
         return self.nav_state == 'idle'
