@@ -198,12 +198,17 @@ def test_failed_drive_releases_the_tour_and_next_retries_the_same_stop():
     event = session.observe_navigation_state('failed', now=20.0)
     assert event['type'] == 'navigation_failed'
     assert 'Press Next' in event['text']
+    assert not session.status_dict()['call_operator']
     assert session.target is None
     assert session.next_station_id() == 'station-2'
 
     drive(session, 'station-2', now=30.0)
     event = session.observe_navigation_state('failed', now=40.0)
     assert 'operator' in event['text']
+    assert session.status_dict()['call_operator']
+    # It is only a notice: retrying and choosing another stop still work.
+    assert session.next_station_id() == 'station-2'
+    assert session.resolve_station('station-3').station_id == 'station-3'
     assert session.observe_navigation_state('failed', now=41.0) is None
 
 

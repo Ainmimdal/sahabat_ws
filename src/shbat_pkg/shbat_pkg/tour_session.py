@@ -321,13 +321,14 @@ class TourSession:
         """Record a failed navigation result and request operator help."""
         display_name = self.target.display_name if self.target else 'the exhibit'
         self.state = 'failed'
-        # One retry by the visitor, then staff. Nothing here drives by itself.
+        # From the second failure, also suggest staff. This is only a notice:
+        # Next and every other stop keep working. Nothing here drives by itself.
         station_id = self.target.station_id if self.target else ''
         count = self._failures[1] + 1 if self._failures[0] == station_id else 1
         self._failures = (station_id, count)
         advice = (
             'Press Next and I will try again.' if count == 1
-            else 'Please ask an operator for help.'
+            else 'Press Next to try again, or call an operator.'
         )
         event = self._emit(
             'navigation_failed',
@@ -571,6 +572,9 @@ class TourSession:
             'remaining_distance_m': self.remaining_distance_m,
             'is_touring': self.touring,
             'failed_exhibit': self.failed_station_id,
+            'call_operator': (
+                bool(self.failed_station_id) and self._failures[1] >= 2
+            ),
             'tour_progress': f'{progress}/{len(available)}',
             'available_count': len(available),
             'exhibits': [dict(item) for item in self.exhibits],
