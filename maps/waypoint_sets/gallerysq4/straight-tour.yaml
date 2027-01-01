@@ -352,7 +352,175 @@ segments:
     yaw: 2.696
     dwell_seconds: 0.0
     enabled: true
+- id: waypoint_1-to-waypoint_3
+  name: waypoint_1 to waypoint_3
+  from_waypoint_id: '1'
+  to_waypoint_id: 5a6bea3dedaa410ab4ee8f9fb37c8379
+  bidirectional: true
+  enabled: true
+  via_points:
+  - id: rp-001
+    name: rp-001
+    x: -0.03
+    y: 3.95
+    yaw: 1.423
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-003
+    name: rp-003
+    x: 0.2
+    y: 5.4
+    yaw: 3.079
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-004
+    name: rp-004
+    x: -1.4
+    y: 5.5
+    yaw: 2.105
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-005
+    name: rp-005
+    x: -2.85
+    y: 7.95
+    yaw: 2.746
+    dwell_seconds: 0.0
+    enabled: true
+- id: waypoint_1-to-waypoint_4
+  name: waypoint_1 to waypoint_4
+  from_waypoint_id: '1'
+  to_waypoint_id: '3'
+  bidirectional: true
+  enabled: true
+  via_points:
+  - id: rp-001
+    name: rp-001
+    x: -0.03
+    y: 3.95
+    yaw: 1.423
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-003
+    name: rp-003
+    x: 0.2
+    y: 5.4
+    yaw: 3.079
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-004
+    name: rp-004
+    x: -1.4
+    y: 5.5
+    yaw: 2.105
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-006
+    name: rp-006
+    x: -1.63
+    y: 7.77
+    yaw: 1.146
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-007
+    name: rp-007
+    x: -0.67
+    y: 9.89
+    yaw: 1.151
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-008
+    name: rp-008
+    x: 0.28
+    y: 12.02
+    yaw: 1.146
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-009
+    name: rp-009
+    x: 1.24
+    y: 14.14
+    yaw: 0.073
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-010
+    name: rp-010
+    x: 2.75
+    y: 14.25
+    yaw: -0.392
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-011
+    name: rp-011
+    x: 4.2
+    y: 13.65
+    yaw: -0.295
+    dwell_seconds: 0.0
+    enabled: true
+- id: waypoint_2-to-waypoint_4
+  name: waypoint_2 to waypoint_4
+  from_waypoint_id: '2'
+  to_waypoint_id: '3'
+  bidirectional: true
+  enabled: true
+  via_points:
+  - id: rp-003
+    name: rp-003
+    x: 0.2
+    y: 5.4
+    yaw: 3.079
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-004
+    name: rp-004
+    x: -1.4
+    y: 5.5
+    yaw: 2.105
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-006
+    name: rp-006
+    x: -1.63
+    y: 7.77
+    yaw: 1.146
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-007
+    name: rp-007
+    x: -0.67
+    y: 9.89
+    yaw: 1.151
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-008
+    name: rp-008
+    x: 0.28
+    y: 12.02
+    yaw: 1.146
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-009
+    name: rp-009
+    x: 1.24
+    y: 14.14
+    yaw: 0.073
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-010
+    name: rp-010
+    x: 2.75
+    y: 14.25
+    yaw: -0.392
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-011
+    name: rp-011
+    x: 4.2
+    y: 13.65
+    yaw: -0.295
+    dwell_seconds: 0.0
+    enabled: true
 settings:
   direct_fallback: warn
   route_origin_tolerance: 1.25
-  route_join_tolerance: 1.5
+  route_join_tolerance: 3.0

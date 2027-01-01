@@ -179,3 +179,32 @@ def test_poses_far_from_every_route_line_are_not_joined():
     far = {'id': 'robot', 'x': 2.0, 'y': 4.0}
 
     assert attach_to_route(WAYPOINTS, _corridor(), far, 1.5) is None
+
+
+def test_joining_shared_lines_picks_the_one_towards_the_target():
+    shared = {'id': 'v1', 'x': 1.0, 'y': 0.0}
+    segments = [
+        {
+            'id': target,
+            'from_waypoint_id': 'a',
+            'to_waypoint_id': target,
+            'bidirectional': True,
+            'via_points': [shared],
+        }
+        for target in ('b', 'c')
+    ]
+    robot = {'id': 'robot', 'x': 0.5, 'y': 0.5}
+    nodes, links = attach_to_route(WAYPOINTS, segments, robot, 1.5)
+
+    for target in ('b', 'c'):
+        route = plan_route(nodes, links, 'robot', target)
+        assert [item['id'] for item in route][1:] == ['v1', target]
+
+
+def test_joining_at_a_route_point_does_not_repeat_it():
+    robot = {'id': 'robot', 'x': 1.0, 'y': 0.5}
+    nodes, links = attach_to_route(WAYPOINTS, _corridor(), robot, 1.5)
+
+    route = plan_route(nodes, links, 'robot', 'c')
+
+    assert [item['id'] for item in route] == ['robot-join', 'v2', 'c']
