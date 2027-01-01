@@ -1,5 +1,5 @@
 name: Straight Tour
-revision: 3
+revision: 4
 waypoints:
 - id: '1'
   name: waypoint_1
@@ -66,8 +66,8 @@ waypoints:
   enabled: false
 - id: junction-hallway-north
   name: junction_hallway_north
-  x: 6.75
-  y: 24.55
+  x: 6.18
+  y: 24.69
   yaw: 0.0
   dwell_seconds: 0.0
   enabled: false
@@ -219,6 +219,13 @@ segments:
     yaw: 2.066
     dwell_seconds: 0.0
     enabled: true
+  - id: rp-019
+    name: rp-019
+    x: 7.45
+    y: 23.45
+    yaw: 0.0
+    dwell_seconds: 0.0
+    enabled: true
 - id: junction_hallway_north-to-waypoint_5
   name: junction_hallway_north to waypoint_5
   from_waypoint_id: junction-hallway-north
@@ -228,23 +235,30 @@ segments:
   via_points:
   - id: rp-020
     name: rp-020
-    x: 6.75
-    y: 26.95
+    x: 7.0
+    y: 26.46
     yaw: 0.62
     dwell_seconds: 0.0
     enabled: true
   - id: rp-021
     name: rp-021
-    x: 9.2
-    y: 28.7
+    x: 7.81
+    y: 28.23
     yaw: -0.456
     dwell_seconds: 0.0
     enabled: true
   - id: rp-022
     name: rp-022
-    x: 11.85
-    y: 27.4
+    x: 9.2
+    y: 28.6
     yaw: -0.444
+    dwell_seconds: 0.0
+    enabled: true
+  - id: rp-043
+    name: rp-043
+    x: 11.15
+    y: 27.7
+    yaw: 0.0
     dwell_seconds: 0.0
     enabled: true
 - id: waypoint_5-to-waypoint_6

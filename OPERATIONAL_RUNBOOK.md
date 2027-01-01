@@ -354,6 +354,7 @@ them disabled, and do not delete them.
 Select it to use it; select `new-tour` to go back. The `gallerysq4` keepout
 mask also covers the two wavy walls, whose bottom lip is below the lidar: the
 robot centre may not come within 0.35 m of them, and planning avoids 0.50 m.
+It also closes the small gap at about (5.5, 1.5), which a bunting blocks.
 
 The active `gallerysq4/new-tour` set contains six one-way connections forming a
 clockwise ring: `waypoint_1` through `waypoint_6`, then back to `waypoint_1`.
