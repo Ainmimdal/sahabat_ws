@@ -347,6 +347,9 @@ library loaded.
 
 `gallerysq4/straight-tour` is the two-way alternative to `new-tour`, with the
 same stops: straight lines through both long corridors and centred doorways.
+`junction_hall` and `junction_walls` are disabled waypoints where routes meet, so
+a trip such as `waypoint_4` to `waypoint_2` skips `waypoint_3`. Keep them
+disabled, and do not delete them.
 Select it to use it; select `new-tour` to go back. The `gallerysq4` keepout
 mask also covers the two wavy walls, whose bottom lip is below the lidar: the
 robot centre may not come within 0.35 m of them, and planning avoids 0.50 m.

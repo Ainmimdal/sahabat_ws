@@ -1,5 +1,5 @@
 name: Straight Tour
-revision: 1
+revision: 2
 waypoints:
 - id: '1'
   name: waypoint_1
@@ -43,11 +43,25 @@ waypoints:
   yaw: -1.983
   dwell_seconds: 0.0
   enabled: true
+- id: junction-hall
+  name: junction_hall
+  x: 0.1
+  y: 5.45
+  yaw: 0.0
+  dwell_seconds: 0.0
+  enabled: false
+- id: junction-walls
+  name: junction_walls
+  x: -1.75
+  y: 7.3
+  yaw: 0.0
+  dwell_seconds: 0.0
+  enabled: false
 segments:
-- id: waypoint_1-to-waypoint_2
-  name: waypoint_1 to waypoint_2
+- id: waypoint_1-to-junction_hall
+  name: waypoint_1 to junction_hall
   from_waypoint_id: '1'
-  to_waypoint_id: '2'
+  to_waypoint_id: junction-hall
   bidirectional: true
   enabled: true
   via_points:
@@ -58,27 +72,20 @@ segments:
     yaw: 1.423
     dwell_seconds: 0.0
     enabled: true
-  - id: rp-002
-    name: rp-002
-    x: 0.2
-    y: 5.5
-    yaw: 0.323
-    dwell_seconds: 0.0
-    enabled: true
-- id: waypoint_2-to-waypoint_3
-  name: waypoint_2 to waypoint_3
-  from_waypoint_id: '2'
-  to_waypoint_id: 5a6bea3dedaa410ab4ee8f9fb37c8379
+- id: junction_hall-to-waypoint_2
+  name: junction_hall to waypoint_2
+  from_waypoint_id: junction-hall
+  to_waypoint_id: '2'
+  bidirectional: true
+  enabled: true
+  via_points: []
+- id: junction_hall-to-junction_walls
+  name: junction_hall to junction_walls
+  from_waypoint_id: junction-hall
+  to_waypoint_id: junction-walls
   bidirectional: true
   enabled: true
   via_points:
-  - id: rp-003
-    name: rp-003
-    x: 0.2
-    y: 5.4
-    yaw: 3.079
-    dwell_seconds: 0.0
-    enabled: true
   - id: rp-004
     name: rp-004
     x: -1.4
@@ -86,6 +93,13 @@ segments:
     yaw: 2.105
     dwell_seconds: 0.0
     enabled: true
+- id: junction_walls-to-waypoint_3
+  name: junction_walls to waypoint_3
+  from_waypoint_id: junction-walls
+  to_waypoint_id: 5a6bea3dedaa410ab4ee8f9fb37c8379
+  bidirectional: true
+  enabled: true
+  via_points:
   - id: rp-005
     name: rp-005
     x: -2.85
@@ -93,20 +107,13 @@ segments:
     yaw: 2.746
     dwell_seconds: 0.0
     enabled: true
-- id: waypoint_3-to-waypoint_4
-  name: waypoint_3 to waypoint_4
-  from_waypoint_id: 5a6bea3dedaa410ab4ee8f9fb37c8379
+- id: junction_walls-to-waypoint_4
+  name: junction_walls to waypoint_4
+  from_waypoint_id: junction-walls
   to_waypoint_id: '3'
   bidirectional: true
   enabled: true
   via_points:
-  - id: rp-006
-    name: rp-006
-    x: -1.63
-    y: 7.77
-    yaw: 1.146
-    dwell_seconds: 0.0
-    enabled: true
   - id: rp-007
     name: rp-007
     x: -0.67
