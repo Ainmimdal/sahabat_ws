@@ -1,6 +1,6 @@
 <!--
   Follow operator-approved route points as one continuous path. Replan through
-  the remaining poses when the path changes, becomes invalid, or reaches five
+  the remaining poses when the path changes, becomes invalid, or reaches thirty
   seconds old, then smooth the new collision-checked path once. If the
   smoothed path would collide, keep following the planner's raw path rather
   than aborting the goal: SmoothPath only writes {path} on success.
@@ -25,7 +25,7 @@
               <Fallback name="FallbackComputeRoute">
                 <ReactiveSequence name="CheckIfNewRouteNeeded">
                   <Inverter>
-                    <PathExpiringTimer seconds="5" path="{path}"/>
+                    <PathExpiringTimer seconds="30" path="{path}"/>
                   </Inverter>
                   <Inverter>
                     <GlobalUpdatedGoal/>

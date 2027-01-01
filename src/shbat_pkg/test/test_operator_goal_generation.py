@@ -53,6 +53,7 @@ def backend_harness(generation=1):
     backend.cancel_requested = False
     backend.current_goal_handle = None
     backend.published = []
+    backend._set_lane = lambda: None
     backend._publish_status = lambda: backend.published.append(
         backend.navigation_state
     )

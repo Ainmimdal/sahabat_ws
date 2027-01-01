@@ -1,0 +1,1 @@
+<package format="3"><name>zed_wrapper</name><version>0.0.1</version><description>Empty stand-in so launch files resolve.</description><maintainer email="none@example.com">none</maintainer><license>MIT</license><buildtool_depend>ament_cmake</buildtool_depend><export><build_type>ament_cmake</build_type></export></package>

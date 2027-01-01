@@ -4,13 +4,30 @@ global_costmap:
     ros__parameters:
       rolling_window: false
       track_unknown_space: true
+      # Plan 10 cm wider than the robot (0.25 m): the lidar sees only shins,
+      # and a person is wider than that. Every route point is at least 0.6 m
+      # from the walls.
+      robot_radius: 0.35
       plugins: ["static_layer", "voxel_layer", "inflation_layer"]
+      voxel_layer:
+        scan:
+          # A beam that hits nothing also clears people who have left.
+          inf_is_valid: true
       # Plan through the middle of doorways instead of clipping their corners.
       # Global costmap only: the controller keeps its tighter local values.
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 2.5
         inflation_radius: 0.80
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      robot_radius: 0.30
+      voxel_layer:
+        scan:
+          # A beam that hits nothing also clears people who have left.
+          inf_is_valid: true
 
 planner_server:
   ros__parameters:
@@ -23,7 +40,14 @@ controller_server:
     # Notice a person standing in the way sooner than the default 20 s.
     progress_checker:
       movement_time_allowance: 10.0
+      # Turning left and right beside a person is not progress.
+      required_movement_angle: 0.8
+    # The position estimate moves 5-10 cm while the robot turns on the spot.
+    # With 0.10 m it left the goal again and kept turning for 20-35 s.
+    general_goal_checker:
+      xy_goal_tolerance: 0.20
     FollowPath:
+      xy_goal_tolerance: 0.20
       max_vel_x: 0.3
       max_speed_xy: 0.3
 

@@ -6,9 +6,11 @@ from typing import Dict
 
 import rclpy
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 
 
@@ -66,6 +68,11 @@ class CommandArbiter(Node):
                 ),
             ),
         }
+        # Driving by itself needs these senses; people driving do not.
+        self.declare_parameter('sensor_timeout', 0.6)
+        self.sensor_timeout = Duration(
+            seconds=float(self.get_parameter('sensor_timeout').value))
+        self.sensor_seen = {'lidar': None, 'wheels': None}
         self.emergency_stop = False
         self.source_enabled = {
             'joystick': False,
@@ -125,6 +132,18 @@ class CommandArbiter(Node):
             lambda message: self._enable('recovery', message),
             estop_qos,
         )
+        # raw: only the arrival matters, so skip decoding every scan.
+        for name, message_type, topic in (
+            ('lidar', LaserScan, '/scan'),
+            ('wheels', Odometry, '/wheel_odom'),
+        ):
+            self.create_subscription(
+                message_type,
+                topic,
+                lambda _raw, sensor=name: self._sensor(sensor),
+                command_qos,
+                raw=True,
+            )
         self.output = self.create_publisher(
             Twist,
             '/cmd_vel',
@@ -143,6 +162,17 @@ class CommandArbiter(Node):
         state = self.sources[source]
         state.command = message
         state.received_at = self.get_clock().now()
+
+    def _sensor(self, name: str) -> None:
+        """Record that a sensor is alive."""
+        self.sensor_seen[name] = self.get_clock().now()
+
+    def _missing_sensor(self, now) -> str:
+        """Return the first sensor that autonomous motion cannot do without."""
+        for name, seen in self.sensor_seen.items():
+            if seen is None or now - seen > self.sensor_timeout:
+                return name
+        return ''
 
     def _estop(self, message: Bool) -> None:
         """Track the latched software E-stop state."""
@@ -176,7 +206,14 @@ class CommandArbiter(Node):
             ]
             if fresh:
                 _priority, selected_name, state = max(fresh)
-                selected = state.command
+                missing = (
+                    self._missing_sensor(now)
+                    if selected_name in ('navigation', 'recovery') else ''
+                )
+                if missing:
+                    selected_name = f'stopped: no {missing}'
+                else:
+                    selected = state.command
 
         self.output.publish(selected)
         self.active_source.publish(String(data=selected_name))

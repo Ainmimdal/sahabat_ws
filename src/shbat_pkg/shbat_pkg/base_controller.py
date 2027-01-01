@@ -44,6 +44,8 @@ class BaseController(Node):
         self.declare_parameter('accel_time_ms', 200)
         self.declare_parameter('decel_time_ms', 500)
         self.declare_parameter('quick_stop_decel_time_ms', 10)
+        # The drive's own timeout for when this program or the cable dies.
+        self.declare_parameter('driver_offline_time_ms', 1000)
         self.declare_parameter('max_linear_vel', 1.0)  # m/s
         self.declare_parameter('max_angular_vel', 2.0)  # rad/s
         self.declare_parameter('cmd_vel_timeout', 0.5)  # seconds
@@ -67,6 +69,8 @@ class BaseController(Node):
         self.quick_stop_decel_time = self.get_parameter(
             'quick_stop_decel_time_ms'
         ).value
+        self.driver_offline_time = int(
+            self.get_parameter('driver_offline_time_ms').value)
         self.max_linear_vel = self.get_parameter('max_linear_vel').value
         self.max_angular_vel = self.get_parameter('max_angular_vel').value
         self.cmd_vel_timeout = self.get_parameter('cmd_vel_timeout').value
@@ -80,6 +84,8 @@ class BaseController(Node):
         self._estop_disable_timer = None
         
         # Initialize motor driver
+        self.read_failures = 0
+        self.first_read_failure = None
         self.driver = None
         self._init_driver()
         
@@ -165,6 +171,7 @@ class BaseController(Node):
         self.odom_timer = self.create_timer(odom_period, self.update_odom)
         self.watchdog_timer = self.create_timer(0.1, self.watchdog_callback)
         self.fault_timer = self.create_timer(1.0, self.check_faults)
+        self.reconnect_timer = self.create_timer(3.0, self.reconnect)
         
         self.get_logger().info(
             f'BaseController initialized:\n'
@@ -217,6 +224,7 @@ class BaseController(Node):
                 ),
                 'set quick-stop deceleration time',
             )
+            self._set_offline_time()
             actual_accel = self.driver.get_accel_time()
             actual_decel = self.driver.get_decel_time()
             actual_quick_stop_mode = self.driver.get_quick_stop_mode()
@@ -266,6 +274,67 @@ class BaseController(Node):
             if self.driver is not None:
                 self.driver.close()
             self.driver = None
+
+    def _set_offline_time(self):
+        """Set the drive's own lost-link timeout; warn if it is not taken."""
+        try:
+            before = self.driver.get_offline_time()
+            if before != self.driver_offline_time:
+                self._require_modbus_success(
+                    self.driver.set_offline_time(self.driver_offline_time),
+                    'set communication offline time',
+                )
+            actual = self.driver.get_offline_time()
+            if actual != self.driver_offline_time:
+                raise IOError(f'readback is {actual} ms')
+            self.get_logger().info(
+                f'Drive offline time: {actual} ms (was {before} ms)')
+        except Exception as error:
+            self.get_logger().error(
+                'The drive did not accept its offline time; do not rely on '
+                f'the wheels stopping if this program dies: {error}')
+
+    def reconnect(self):
+        """Reopen the motor link after a failed start or a lost cable."""
+        if self.driver is not None:
+            return
+        self.target_linear_vel = 0.0
+        self.target_angular_vel = 0.0
+        self._init_driver()
+        if self.driver is None:
+            return
+        self.read_failures = 0
+        self.last_time = self.get_clock().now()
+        if self.emergency_stopped:
+            self.stop_motors()
+            try:
+                self.driver.disable_motor()
+            except Exception as error:
+                self.get_logger().error(
+                    f'Could not release motors after reconnect: {error}')
+
+    def _read_failed(self, error):
+        """Count failed wheel readings; drop the link once it is dead."""
+        now = self.get_clock().now()
+        self.read_failures += 1
+        if self.read_failures == 1:
+            self.first_read_failure = now
+            self.get_logger().warn(f'Motor driver did not answer: {error}')
+        # One failed read can itself take seconds, so count and time it.
+        failing_for = (now - self.first_read_failure).nanoseconds / 1e9
+        if self.read_failures < 3 or failing_for < 2.0:
+            return
+        self.get_logger().error(
+            'Motor link lost; stopping and trying to reconnect')
+        try:
+            self.driver.set_rpm(0, 0)
+        except Exception:  # noqa: B902 - the link is probably gone already
+            pass
+        try:
+            self.driver.close()
+        except Exception:  # noqa: B902
+            pass
+        self.driver = None
 
     @staticmethod
     def _require_modbus_success(response, operation):
@@ -420,18 +489,22 @@ class BaseController(Node):
         if dt > self.cmd_vel_timeout:
             if self.target_linear_vel != 0.0 or self.target_angular_vel != 0.0:
                 self.get_logger().debug('cmd_vel timeout - stopping motors')
+                try:
+                    self._require_modbus_success(
+                        self.driver.set_rpm(0, 0), 'stop after timeout')
+                except Exception as error:
+                    # Keep the targets so the next tick tries again.
+                    self.get_logger().error(f'Watchdog stop failed: {error}')
+                    return
                 self.target_linear_vel = 0.0
                 self.target_angular_vel = 0.0
-                try:
-                    self.driver.set_rpm(0, 0)
-                except:
-                    pass
 
     def check_faults(self):
         """
         Periodically check for motor faults.
         """
         if not self.driver:
+            self.motor_enabled_pub.publish(Bool(data=False))
             return
         
         try:
@@ -452,7 +525,8 @@ class BaseController(Node):
             self.motor_enabled_pub.publish(enabled_msg)
             
         except Exception as e:
-            self.get_logger().debug(f'Fault check failed: {e}')
+            self.get_logger().warn(f'Motor fault check failed: {e}')
+            self.motor_enabled_pub.publish(Bool(data=False))
 
     def update_odom(self):
         """
@@ -467,8 +541,9 @@ class BaseController(Node):
             # Get wheel velocities from motor driver
             v_left, v_right = self.driver.get_linear_velocities()
         except Exception as e:
-            self.get_logger().debug(f'Failed to read velocities: {e}')
+            self._read_failed(e)
             return
+        self.read_failures = 0
 
         current_time = self.get_clock().now()
         dt = (current_time - self.last_time).nanoseconds / 1e9

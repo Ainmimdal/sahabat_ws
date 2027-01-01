@@ -17,7 +17,7 @@ bt_navigator:
     global_frame: map            # CHANGED: use map frame for localization
     robot_base_frame: base_link
     odom_topic: /odom            # EKF filtered odometry
-    bt_loop_duration: 10
+    bt_loop_duration: 50          # 20 Hz; every loop also sends feedback
     # Retain the later Jetson service-timeout fix; this is independent of the
     # planner and prevents false recovery activation under load.
     default_server_timeout: 200
@@ -166,11 +166,11 @@ controller_server:
       critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
       BaseObstacle.scale: 0.02
       PathAlign.scale: 32.0
-      PathAlign.forward_point_distance: 0.1
-      GoalAlign.scale: 24.0
+      PathAlign.forward_point_distance: 0.325
+      GoalAlign.scale: 8.0
       GoalAlign.forward_point_distance: 0.1
       PathDist.scale: 32.0
-      GoalDist.scale: 24.0
+      GoalDist.scale: 8.0
       RotateToGoal.scale: 32.0
       # Prefer a lower linear velocity once inside the final XY goal window.
       RotateToGoal.slowing_factor: 8.0

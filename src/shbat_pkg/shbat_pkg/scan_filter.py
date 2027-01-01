@@ -11,10 +11,13 @@ Publishes:  /scan (filtered LIDAR data)
 Configure the filter zones in the parameters below.
 """
 
+from array import array
+import math
+
+import numpy as np
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
-import math
 
 
 class ScanFilter(Node):
@@ -34,6 +37,7 @@ class ScanFilter(Node):
         output_topic = self.get_parameter('output_topic').value
 
         self.filter_zones_rad = []
+        self.mask = None
         for i in range(0, len(filter_zones_flat), 2):
             if i + 1 < len(filter_zones_flat):
                 start_deg = filter_zones_flat[i]
@@ -64,25 +68,21 @@ class ScanFilter(Node):
         filtered_msg.range_min = max(msg.range_min, self.min_range)
         filtered_msg.range_max = min(msg.range_max, self.max_range)
 
-        ranges = list(msg.ranges)
-        intensities = list(msg.intensities) if msg.intensities else []
-
-        for i, r in enumerate(ranges):
-            angle = msg.angle_min + i * msg.angle_increment
-
-            in_filter_zone = False
+        # inf means "looked, nothing within range" and lets the costmaps clear
+        # people who have left. Masked beams did not look: 0.0 is below
+        # range_min, so every reader skips them.
+        ranges = np.asarray(msg.ranges, dtype=np.float32).copy()
+        if self.mask is None or len(self.mask) != len(ranges):
+            angles = msg.angle_min + np.arange(len(ranges)) * msg.angle_increment
+            self.mask = np.zeros(len(ranges), dtype=bool)
             for zone_min, zone_max in self.filter_zones_rad:
-                if zone_min <= angle <= zone_max:
-                    in_filter_zone = True
-                    break
+                self.mask |= (angles >= zone_min) & (angles <= zone_max)
+        too_near = ranges < self.min_range
+        ranges[ranges > self.max_range] = math.inf
+        ranges[self.mask | too_near | np.isnan(ranges)] = 0.0
 
-            if in_filter_zone:
-                ranges[i] = float('inf')
-            elif r < self.min_range or r > self.max_range:
-                ranges[i] = float('inf')
-
-        filtered_msg.ranges = ranges
-        filtered_msg.intensities = intensities
+        filtered_msg.ranges = array('f', ranges.tobytes())
+        filtered_msg.intensities = msg.intensities
 
         self.pub.publish(filtered_msg)
 

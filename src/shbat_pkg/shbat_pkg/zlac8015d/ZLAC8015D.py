@@ -54,6 +54,7 @@ class Controller:
         ## Register Address ##
         ######################
         # Common
+        self.OFFLINE_TIME = 0x2000
         self.CONTROL_REG = 0x200E
         self.OPR_MODE = 0x200D
         self.QUICK_STOP_CONTROL = 0x2011
@@ -256,17 +257,13 @@ class Controller:
         Returns:
             Tuple of ((L_fault_flag, L_fault_code), (R_fault_flag, R_fault_code))
         """
-        try:
-            fault_codes = self.modbus_fail_read_handler(self.L_FAULT, 2)
-            L_fault_code = fault_codes[0]
-            R_fault_code = fault_codes[1]
-            
-            L_fault_flag = L_fault_code in self.FAULT_LIST
-            R_fault_flag = R_fault_code in self.FAULT_LIST
-            
-            return (L_fault_flag, L_fault_code), (R_fault_flag, R_fault_code)
-        except:
-            return (False, 0), (False, 0)
+        # A failed read raises: "no answer" must never look like "no fault".
+        L_fault_code, R_fault_code = self.modbus_fail_read_handler(
+            self.L_FAULT, 2)[:2]
+        return (
+            (L_fault_code in self.FAULT_LIST, L_fault_code),
+            (R_fault_code in self.FAULT_LIST, R_fault_code),
+        )
 
     def get_fault_string(self, fault_code):
         """Get human-readable fault description."""
@@ -313,6 +310,18 @@ class Controller:
         """Read the configured left and right deceleration times in ms."""
         registers = self.modbus_fail_read_handler(self.L_DCL_TIME, 2)
         return registers[0], registers[1]
+
+    def set_offline_time(self, milliseconds):
+        """Set how long the drive waits without messages before it reacts."""
+        return self.client.write_register(
+            address=self.OFFLINE_TIME,
+            value=max(0, min(32767, int(milliseconds))),
+            device_id=self.ID,
+        )
+
+    def get_offline_time(self):
+        """Read the drive's communication offline time in milliseconds."""
+        return self.modbus_fail_read_handler(self.OFFLINE_TIME, 1)[0]
 
     def set_quick_stop_mode(self, mode):
         """Select how control word 0x05 stops the motors.

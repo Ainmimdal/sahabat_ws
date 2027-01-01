@@ -20,7 +20,7 @@ from nav_msgs.msg import Odometry
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sahabat_interfaces.msg import MapInfo, OperatorStatus, RouteSegment
@@ -46,6 +46,7 @@ import yaml
 from .blocked_state import BlockedState
 from .route_graph import attach_to_route, nearest_waypoint_id, plan_route
 from .route_graph import RouteNotFound
+from .route_lane import lane_cells
 from .waypoint_store import WaypointStore
 
 
@@ -125,12 +126,16 @@ class OperatorBackend(Node):
         }.get(str(self.get_parameter('mode').value), OperatorStatus.MODE_IDLE)
         self.active_map = str(self.get_parameter('active_map').value)
         self.blocked_state = BlockedState()
+        self.no_go_mask = None
+        self.lane_stamp = None
+        self.lane_closed = False
         self.navigation_state = 'idle'
         self.status_lock = threading.Lock()
         self.active_operation = ''
         self.localization_recovery_active = False
         self.localization_recovery_status = 'Not running'
         self.motor_enabled = False
+        self.motor_reported = False
         self.battery_percentage = math.nan
         self.pose_x = 0.0
         self.pose_y = 0.0
@@ -145,7 +150,12 @@ class OperatorBackend(Node):
         self.last_amcl_pose = 0.0
         self.localization_covariance_good = False
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Position, scan and transforms arrive over 100 times a second. Each
+        # message wakes its executor, and this node's executor has some fifty
+        # services and topics to check every time, so they get a small one.
+        self.sensor_node = Node(
+            'operator_backend_sensors', use_global_arguments=False)
+        self.tf_listener = TransformListener(self.tf_buffer, self.sensor_node)
 
         transient = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -171,6 +181,17 @@ class OperatorBackend(Node):
             OperatorStatus,
             '/operator/status',
             transient,
+        )
+        # The map's own no-go mask arrives here; during a routed trip this node
+        # publishes it again with everything off the route closed.
+        self.mask_pub = None
+        self.mask_qos = transient
+        self.create_subscription(
+            OccupancyGrid,
+            '/keepout_filter_mask',
+            self._no_go_mask,
+            transient,
+            callback_group=self.group,
         )
         self.marker_refresh_pub = self.create_publisher(
             String,
@@ -204,19 +225,12 @@ class OperatorBackend(Node):
             transient,
             callback_group=self.group,
         )
-        self.create_subscription(
-            Odometry,
-            '/odom',
-            self._odom,
-            10,
-            callback_group=self.group,
-        )
+        self.sensor_node.create_subscription(
+            Odometry, '/odom', self._odom, 10)
         self.create_subscription(
             Bool,
             '/motor_enabled',
-            lambda message: setattr(
-                self, 'motor_enabled', bool(message.data)
-            ),
+            self._motor_enabled,
             10,
             callback_group=self.group,
         )
@@ -234,12 +248,12 @@ class OperatorBackend(Node):
             transient,
             callback_group=self.group,
         )
-        self.create_subscription(
+        self.sensor_node.create_subscription(
             LaserScan,
             '/scan',
-            lambda _message: setattr(self, 'last_scan', self._now()),
+            lambda _raw: setattr(self, 'last_scan', self._now()),
             10,
-            callback_group=self.group,
+            raw=True,
         )
         self.create_subscription(
             PoseWithCovarianceStamped,
@@ -698,6 +712,23 @@ class OperatorBackend(Node):
         except (TypeError, ValueError):
             self.get_logger().warning('Ignored invalid mode-state payload')
 
+    def _motor_enabled(self, message: Bool) -> None:
+        self.motor_enabled = bool(message.data)
+        self.motor_reported = True
+
+    def _diagnostic(self, scan_healthy: bool) -> str:
+        """Return the one problem staff should know about, or ''."""
+        if self.estop_active:
+            return 'Software E-stop active'
+        if self.motor_reported and not self.motor_enabled:
+            return 'Motors not responding'
+        if not scan_healthy and self.mode in (
+            OperatorStatus.MODE_LOCALIZATION,
+            OperatorStatus.MODE_OPERATIONS,
+        ):
+            return 'Lidar signal lost; navigation stopped'
+        return ''
+
     def _recovery_active(self, message: Bool) -> None:
         self.localization_recovery_active = bool(message.data)
         if message.data:
@@ -749,13 +780,12 @@ class OperatorBackend(Node):
             message.tf_healthy,
             localization_pose_ok,
         ))
+        problem = self._diagnostic(message.scan_healthy)
         message.diagnostic_level = (
             OperatorStatus.DIAGNOSTIC_WARN
-            if self.estop_active else OperatorStatus.DIAGNOSTIC_OK
+            if problem else OperatorStatus.DIAGNOSTIC_OK
         )
-        message.diagnostic_message = (
-            'Software E-stop active' if self.estop_active else 'Ready'
-        )
+        message.diagnostic_message = problem or 'Ready'
         message.active_operation = self.active_operation
         message.localization_recovery_active = (
             self.localization_recovery_active
@@ -799,6 +829,7 @@ class OperatorBackend(Node):
                 return response
             if self.current_goal_handle is not None:
                 self.goal_generation += 1
+                self._set_lane()
                 self.current_goal_handle.cancel_goal_async()
                 self.current_goal_handle = None
                 self.navigation_state = 'idle'
@@ -1435,6 +1466,45 @@ class OperatorBackend(Node):
             )
         return [dict(target)], f'direct fallback ({route_error})'
 
+    def _no_go_mask(self, message: OccupancyGrid) -> None:
+        """Keep the map's own no-go mask, not the lanes published here."""
+        stamp = (message.header.stamp.sec, message.header.stamp.nanosec)
+        if stamp != self.lane_stamp:
+            self.no_go_mask = message
+
+    def _set_lane(self, points=None) -> None:
+        """
+        Keep the planner on the approved route, or reopen the whole map.
+
+        Without this a blocked doorway sends the robot on any open way round,
+        up to 70 m. With it, planning fails and the robot waits.
+        """
+        mask = self.no_go_mask
+        if mask is None or (points is None and not self.lane_closed):
+            return
+        lane = OccupancyGrid()
+        lane.header.frame_id = mask.header.frame_id
+        lane.header.stamp = self.get_clock().now().to_msg()
+        lane.info = mask.info
+        lane.data = mask.data if points is None else lane_cells(
+            mask.data, mask.info.width, mask.info.height,
+            mask.info.resolution, mask.info.origin.position.x,
+            mask.info.origin.position.y, points,
+        )
+        self.lane_stamp = (lane.header.stamp.sec, lane.header.stamp.nanosec)
+        self.lane_closed = points is not None
+        if self.mask_pub is None:
+            self.mask_pub = self.create_publisher(
+                OccupancyGrid, '/keepout_filter_mask', self.mask_qos)
+        self.mask_pub.publish(lane)
+
+    def _forget_mask(self) -> None:
+        """Drop the latched mask so that the next map never receives it."""
+        if self.mask_pub is not None:
+            self.destroy_publisher(self.mask_pub)
+        self.mask_pub = self.no_go_mask = None
+        self.lane_closed = False
+
     def _route_poses(self, points):
         """Convert route points to poses, orienting intermediate poses forward."""
         poses = []
@@ -1472,6 +1542,7 @@ class OperatorBackend(Node):
             if self.current_goal_handle is not None:
                 self.current_goal_handle.cancel_goal_async()
                 self.current_goal_handle = None
+            self._set_lane()
             self.navigation_state = (
                 'paused'
                 if request.command == PatrolCommand.Request.PAUSE
@@ -1555,6 +1626,16 @@ class OperatorBackend(Node):
                 response.message = str(error)
                 return response
             self.cancel_requested = False
+            frame, x, y, _yaw = self._status_pose()
+            on_route = (
+                frame == 'map' and len(route_points) > 1
+                and route_description.startswith('preferred')
+            )
+            self._set_lane(
+                [(x, y)] + [
+                    (float(p['x']), float(p['y'])) for p in route_points
+                ] if on_route else None
+            )
             if len(route_points) > 1:
                 if not self.route_client.wait_for_server(timeout_sec=1.0):
                     response.message = (
@@ -1600,6 +1681,7 @@ class OperatorBackend(Node):
                 response.message = 'FollowWaypoints action unavailable'
                 return response
             self.cancel_requested = False
+            self._set_lane()
             goal = FollowWaypoints.Goal()
             goal.poses = [self._pose_from_waypoint(item) for item in enabled]
             future = self.patrol_client.send_goal_async(goal)
@@ -1629,13 +1711,9 @@ class OperatorBackend(Node):
         state = self.blocked_state = BlockedState()
 
         def update(message) -> None:
-            feedback = message.feedback
-            position = feedback.current_pose.pose.position
+            position = message.feedback.current_pose.pose.position
             was_blocked = state.blocked
-            state.update(
-                feedback.number_of_recoveries, position.x, position.y,
-                now=self._now(),
-            )
+            state.update(position.x, position.y, self._now())
             if state is not self.blocked_state:
                 return
             if state.blocked != was_blocked:
@@ -1696,6 +1774,7 @@ class OperatorBackend(Node):
         except Exception as error:
             self.navigation_state = f'failed: {error}'
         self.current_goal_handle = None
+        self._set_lane()
         self._publish_status()
 
     def _set_mode_service(self, request, response):
@@ -1731,6 +1810,7 @@ class OperatorBackend(Node):
             self.current_goal_handle.cancel_goal_async()
             self.current_goal_handle = None
         self.navigation_state = 'idle'
+        self._forget_mask()
         internal = SetMode.Request()
         internal.mode = request.mode
         internal.map_id = request.map_id
@@ -1760,9 +1840,13 @@ def main(args=None) -> None:
     node = OperatorBackend()
     executor = MultiThreadedExecutor(num_threads=4)
     executor.add_node(node)
+    sensors = SingleThreadedExecutor()
+    sensors.add_node(node.sensor_node)
+    threading.Thread(target=sensors.spin, daemon=True).start()
     try:
         executor.spin()
     finally:
+        sensors.shutdown()
         executor.shutdown()
         node.destroy_node()
         rclpy.shutdown()

@@ -43,31 +43,32 @@ def test_gallery_speed_matches_in_controller_and_smoother():
     assert smoother['max_velocity'][0] == 0.3
 
 
-def test_gives_up_once_after_thirty_seconds_without_moving():
-    state = BlockedState(give_up_after=30.0)
-    state.update(1, 0.0, 0.0, now=100.0)
-    state.update(5, 0.1, 0.0, now=129.0)
-    assert not state.should_give_up(129.0)
-    assert state.should_give_up(130.0)
-    assert not state.should_give_up(131.0)
-
-
-def test_moving_restarts_the_thirty_seconds():
-    state = BlockedState(give_up_after=30.0)
-    state.update(1, 0.0, 0.0, now=100.0)
-    state.update(1, 0.5, 0.0, now=120.0)
-    state.update(2, 0.5, 0.0, now=125.0)
-    assert not state.should_give_up(140.0)
-    assert state.should_give_up(155.0)
-
-
-def test_blocked_until_the_robot_moves_again():
+def test_blocked_after_standing_still_until_it_moves_again():
     state = BlockedState()
-    state.update(0, 0.0, 0.0)
+    state.update(0.0, 0.0, 100.0)
+    state.update(0.05, 0.0, 107.0)
     assert not state.blocked
-    state.update(1, 1.0, 0.0)
+    state.update(0.0, 0.05, 108.0)
     assert state.blocked
-    state.update(1, 1.1, 0.0)
+    state.update(0.1, 0.0, 109.0)
     assert state.blocked
-    state.update(1, 1.4, 0.0)
+    state.update(0.4, 0.0, 110.0)
     assert not state.blocked
+
+
+def test_gives_up_once_after_a_minute_without_moving():
+    state = BlockedState()
+    state.update(0.0, 0.0, 100.0)
+    state.update(0.1, 0.0, 159.0)
+    assert not state.should_give_up(159.0)
+    assert state.should_give_up(160.0)
+    assert not state.should_give_up(161.0)
+
+
+def test_moving_restarts_the_minute():
+    state = BlockedState()
+    state.update(0.0, 0.0, 100.0)
+    state.update(0.5, 0.0, 150.0)
+    state.update(0.5, 0.0, 190.0)
+    assert not state.should_give_up(209.0)
+    assert state.should_give_up(210.0)

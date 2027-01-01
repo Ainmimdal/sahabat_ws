@@ -388,6 +388,8 @@ def generate_launch_description():
         executable='base_controller',
         name='base_controller',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=[
             {'port': motor_port_cfg},
             {'baudrate': 115200},

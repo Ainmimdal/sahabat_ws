@@ -443,18 +443,25 @@ acceleration and deceleration register readback before the motor test begins.
 
 ### Driving around people
 
-Not yet tested on the robot. In saved-map mode autonomous driving is limited
-to 0.3 m/s. `collision_monitor` sits between the velocity smoother and the
-arbiter and slows the robot to a stop as something in front gets close. When
-blocked, the robot clears its costmaps and waits. It gives
-up after 60 s without moving 0.3 m and the trip reads `failed`. It never spins
-or backs up, so if it stops too close to something staff must move it with the
-joystick. The operator status reads `blocked`
-until it has moved 0.3 m.
+Tried in the simulator only (`sim/README.md`), not yet on the robot. In
+saved-map mode autonomous driving is limited to 0.3 m/s.
 
-Limits: the lidar sees the front half only, about 0.34 m above the floor, and a
-lost `/scan` does not stop the robot by itself. Joystick, remote and
-localization-recovery motion do not pass through the monitor.
+- During a routed trip the map outside a 3 m wide lane along the route is
+  closed, so a blocked doorway makes the robot wait, not take another way.
+  This uses the map's no-go mask; a map without one has no lane.
+- Paths keep 0.35 m from obstacles to the robot's centre (its radius is
+  0.25 m), because the lidar sees shins, not shoulders.
+- `collision_monitor` sits between the velocity smoother and the arbiter and
+  slows the robot to a stop as something in front gets close.
+- When blocked, the robot waits. It never spins or backs up, so if it stops
+  too close to something staff must move it with the joystick. The status reads
+  `blocked` after 8 s without moving 0.3 m, and the trip reads `failed` after
+  60 s.
+
+Limits: the lidar sees the front half only, about 0.34 m above the floor.
+Somebody who walks into the robot from the side or behind is not avoided.
+Joystick, remote and localization-recovery motion do not pass through the
+monitor.
 
 First test, with the gallery closed and one person at the emergency stop:
 
@@ -465,8 +472,35 @@ First test, with the gallery closed and one person at the emergency stop:
 3. On the floor, drive at a large box, then at a person who steps in from the
    side. Record the stopping gap. Do not go on if it is under 0.15 m.
 4. Drive through each doorway on the tour. It must not stall there.
-5. Stand in a corridor for 15 s, then step away. It must wait, then carry on.
-   Then stand there for two minutes. It must give up after 60 to 70 s.
+5. Arrive at each stop. It must settle within about 5 s, without turning left
+   and right, and within 0.3 m of the mark.
+6. Stand on the route in an open room. It must go round you.
+7. Two people close a doorway for 20 s, then leave. It must wait, then carry
+   on. Then close it for two minutes. It must give up after 60 to 70 s.
+
+### When a signal or the motor link is lost
+
+Also tried without the robot only.
+
+- No `/scan` or `/wheel_odom` for 0.6 s: `command_arbiter` sends zero to
+  autonomous motion. Joystick and remote still work.
+- No answer from the motor driver for 2 s: `base_controller` drops the link,
+  retries every 3 s and comes back standing still. It restarts if it crashes.
+- The ZLAC8015D has its own timeout for a dead link (register 0x2000,
+  `driver_offline_time_ms`, 1000 ms). The start-up log prints the value found
+  on the drive. The vendor's table does not say what the drive does then.
+- The operator status names the problem: "Lidar signal lost; navigation
+  stopped" or "Motors not responding".
+
+Test with the **wheels off the floor**, emergency stop in hand:
+
+1. Start, and read `Drive offline time` in the `base_controller` log.
+2. Turn the wheels slowly with the joystick, then `kill -9` the
+   `base_controller` process. Time how long the wheels keep turning. If they
+   do not stop within about 1 s, do not drive among people.
+3. Repeat, pulling the motor USB cable instead. Plug it in again: the wheels
+   must stay still until the next command.
+4. Send a short goal and unplug the lidar. The wheels must stop within 1 s.
 
 ### Known-good Nav2 motion baseline
 
