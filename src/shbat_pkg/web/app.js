@@ -35,6 +35,9 @@ const S = {
   dirty: false,
   serverChanged: false,
   selected: null,        // waypoint id
+  routes: [],            // editable copy of route segments
+  route: null,           // selected route id
+  via: null,             // selected sub-waypoint id
   layers: { scan: true, plan: true, routes: true, labels: true, tags: true, grid: false },
   tool: 'pan',
   follow: false,
@@ -404,15 +407,29 @@ function render() {
     wps.filter((w) => w.enabled).forEach((w) => pts.push(w.x, w.y));
     polyline(pts, 'rgba(37,99,235,.45)', 2, [6, 6]);
   }
-  if (onSavedMap && S.layers.routes && S.server) {
+  if (onSavedMap && S.layers.routes) {
     const byId = Object.fromEntries(wps.map((w) => [w.id, w]));
-    for (const seg of S.server.segments || []) {
+    // Selected route last so it is drawn on top.
+    const order = [...S.routes].sort((p, q) => (p.id === S.route) - (q.id === S.route));
+    for (const seg of order) {
       const a = byId[seg.from], b = byId[seg.to];
       if (!a || !b) continue;
+      const sel = seg.id === S.route;
       const pts = [a.x, a.y];
       seg.via.forEach((v) => pts.push(v.x, v.y));
       pts.push(b.x, b.y);
-      polyline(pts, seg.enabled ? 'rgba(234,179,8,.9)' : 'rgba(128,128,128,.6)', 3);
+      polyline(pts, seg.enabled ? (sel ? '#eab308' : 'rgba(234,179,8,.7)') : 'rgba(128,128,128,.6)', sel ? 4 : 3);
+      seg.via.forEach((v, i) => {
+        const [sx, sy] = toScreen(v.x, v.y);
+        const r = sel ? 7 : 5;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r, sy); ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r, sy); ctx.closePath();
+        ctx.fillStyle = seg.enabled ? '#eab308' : '#94a3b8'; ctx.fill();
+        if (sel && v.id === S.via) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }
+        if (sel && S.layers.labels && view.scale > 12) {
+          ctx.fillStyle = text; ctx.font = '11px system-ui'; ctx.fillText(String(i + 1), sx + 9, sy - 7);
+        }
+      });
     }
   }
 
@@ -466,7 +483,7 @@ function render() {
   }
 
   if (drag && drag.kind === 'aim') {
-    const color = { pose: '#10b981', goal: '#22c55e', add: accent }[drag.tool];
+    const color = { pose: '#10b981', goal: '#22c55e', add: accent, via: '#eab308' }[drag.tool];
     const [sx, sy] = toScreen(drag.x, drag.y);
     ctx.beginPath(); ctx.arc(sx, sy, 8, 0, 2 * Math.PI); ctx.fillStyle = color; ctx.fill();
     arrow(drag.x, drag.y, drag.yaw, 44, color, 3);
@@ -496,6 +513,15 @@ function pickWaypoint(sx, sy) {
     const [px, py] = toScreen(w.x, w.y);
     if (Math.hypot(sx - px, sy - py) < 13) return { w, handle: false };
   }
+  if (!S.layers.routes) return null;
+  // Sub-waypoints of the selected route win over overlapping ones.
+  const routes = [...S.routes].sort((p, q) => (q.id === S.route) - (p.id === S.route));
+  for (const seg of routes) {
+    for (const v of seg.via) {
+      const [px, py] = toScreen(v.x, v.y);
+      if (Math.hypot(sx - px, sy - py) < 11) return { via: v, seg };
+    }
+  }
   return null;
 }
 
@@ -516,13 +542,17 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const [wx, wy] = toWorld(sx, sy);
   if (S.tool !== 'pan') {
-    if (S.tool !== 'add' && !iHaveControl()) { toast('Take control first', 'err'); setTool('pan'); return; }
-    drag = { kind: 'aim', tool: S.tool, x: wx, y: wy, yaw: 0, sx, sy };
+    if (!['add', 'via'].includes(S.tool) && !iHaveControl()) { toast('Take control first', 'err'); setTool('pan'); return; }
+    if (S.tool === 'via' && !selectedRoute()) { toast('Select or create a route first', 'err'); setTool('pan'); return; }
+    drag = { kind: 'aim', tool: S.tool, x: wx, y: wy, yaw: 0, aimed: false, sx, sy };
     draw();
     return;
   }
   const hit = pickWaypoint(sx, sy);
-  if (hit) {
+  if (hit && hit.via) {
+    selectVia(hit.seg.id, hit.via.id);
+    drag = { kind: 'via', v: hit.via, sx, sy, moved: false };
+  } else if (hit) {
     select(hit.w.id);
     drag = { kind: hit.handle ? 'rotate' : 'move', w: hit.w, sx, sy, moved: false };
   } else {
@@ -552,9 +582,13 @@ canvas.addEventListener('pointermove', (e) => {
     view.cx += drag.wx - wx;
     view.cy += drag.wy - wy;
   } else if (drag.kind === 'aim') {
-    if (Math.hypot(sx - drag.sx, sy - drag.sy) > 6) drag.yaw = Math.atan2(wy - drag.y, wx - drag.x);
+    if (Math.hypot(sx - drag.sx, sy - drag.sy) > 6) { drag.yaw = Math.atan2(wy - drag.y, wx - drag.x); drag.aimed = true; }
   } else if (drag.kind === 'move' && drag.moved) {
     drag.w.x = round3(wx); drag.w.y = round3(wy); markDirty();
+  } else if (drag.kind === 'via' && drag.moved) {
+    // A point can be shared by several routes; move every copy.
+    for (const v of viaCopies(drag.v.id)) { v.x = round3(wx); v.y = round3(wy); }
+    markDirty();
   } else if (drag.kind === 'rotate') {
     drag.w.yaw = round3(Math.atan2(wy - drag.w.y, wx - drag.w.x)); markDirty();
   }
@@ -567,9 +601,10 @@ function endPointer(e) {
   if (!drag || pointers.size > 0) { if (pointers.size === 0) drag = null; return; }
   const d = drag;
   drag = null;
-  if (d.kind === 'pan' && !d.moved) select(null);
+  if (d.kind === 'pan' && !d.moved) { S.via = null; select(null); renderRoutes(); }
   if (d.kind === 'aim' && e.type === 'pointerup') commitAim(d);
   if (d.kind === 'move' || d.kind === 'rotate') renderWaypoints();
+  if (d.kind === 'via') renderRoutes();
   draw();
 }
 canvas.addEventListener('pointerup', endPointer);
@@ -594,6 +629,9 @@ function commitAim(d) {
     markDirty();
     renderWaypoints();
     return; // stay in add mode for quick placement
+  } else if (d.tool === 'via') {
+    addVia(x, y, d.aimed ? yaw : null);
+    return; // stay in add mode for quick placement
   }
   setTool('pan');
 }
@@ -609,6 +647,7 @@ const hints = {
   pose: 'Press where the robot is, drag toward where it faces, release.',
   goal: 'Press the target, drag toward the final heading, release. The robot will drive there.',
   add: 'Press to place a waypoint, drag to set heading. Esc to finish.',
+  via: 'Press to add a sub-waypoint to the selected route; it goes where it makes the shortest detour. Esc to finish.',
 };
 function setTool(t) {
   S.tool = t;
@@ -637,10 +676,14 @@ function onWaypoints(d) {
   }
   renderSets();
   renderWaypoints();
+  renderRoutes();
   draw();
 }
 function resetDraft() {
   S.draft = (S.server?.waypoints || []).map((w) => ({ ...w }));
+  S.routes = (S.server?.segments || []).map((r) => ({ ...r, via: r.via.map((v) => ({ ...v })) }));
+  if (!S.routes.some((r) => r.id === S.route)) S.route = S.routes[0]?.id || null;
+  if (!selectedRoute()?.via.some((v) => v.id === S.via)) S.via = null;
   S.baseRevision = S.server?.revision || 0;
   S.dirty = false;
   S.serverChanged = false;
@@ -666,8 +709,6 @@ function renderSets() {
   if (d) sel.value = d.set_id;
   const dock = d?.dock;
   $('dock-info').textContent = dock ? `Dock at ${dock.x.toFixed(2)}, ${dock.y.toFixed(2)}, ${(dock.yaw * DEG).toFixed(0)}°` : 'No dock saved for this map';
-  const n = d?.segments?.length || 0;
-  $('segments-note').textContent = n ? `${n} preferred route segment(s) are kept when you save. Edit routes in RViz for now.` : '';
 }
 
 function renderWaypoints() {
@@ -692,7 +733,15 @@ function renderWaypoints() {
       const a = e.target.dataset?.a;
       if (a === 'up' && i > 0) { [S.draft[i - 1], S.draft[i]] = [S.draft[i], S.draft[i - 1]]; markDirty(); }
       else if (a === 'down' && i < S.draft.length - 1) { [S.draft[i + 1], S.draft[i]] = [S.draft[i], S.draft[i + 1]]; markDirty(); }
-      else if (a === 'del') { S.draft.splice(i, 1); if (S.selected === w.id) S.selected = null; markDirty(); }
+      else if (a === 'del') {
+        S.draft.splice(i, 1);
+        if (S.selected === w.id) S.selected = null;
+        const before = S.routes.length;
+        S.routes = S.routes.filter((r) => r.from !== w.id && r.to !== w.id);
+        if (S.routes.length < before) toast(`Also removed ${before - S.routes.length} route(s) to or from ${w.name}`);
+        markDirty();
+        renderRoutes();
+      }
       else { select(w.id); centerOn(w); return; }
       renderWaypoints(); draw();
     };
@@ -704,6 +753,7 @@ function renderWaypoints() {
 function centerOn(w) { if (view.scale) { view.cx = w.x; view.cy = w.y; S.follow = false; $('follow').classList.remove('active'); draw(); } }
 function select(id) {
   S.selected = id;
+  if (id) S.via = null;
   renderWaypoints();
   draw();
 }
@@ -731,7 +781,7 @@ function bindField(id, apply) {
     draw();
   });
 }
-bindField('wp-name', (w, el) => { w.name = el.value; });
+bindField('wp-name', (w, el) => { w.name = el.value; renderRouteSelects(); });
 bindField('wp-dwell', (w, el) => { w.dwell = Math.max(0, Number(el.value) || 0); });
 bindField('wp-x', (w, el) => { if (el.value !== '') w.x = Number(el.value); });
 bindField('wp-y', (w, el) => { if (el.value !== '') w.y = Number(el.value); });
@@ -758,18 +808,21 @@ $('wp-save').onclick = async () => {
   if (!S.server) return;
   const names = S.draft.map((w) => w.name.trim());
   if (names.some((n) => !n)) return toast('Every waypoint needs a name', 'err');
+  const ids = new Set(S.draft.map((w) => w.id));
+  const bad = S.routes.find((r) => !ids.has(r.from) || !ids.has(r.to) || r.from === r.to);
+  if (bad) return toast(`Route “${routeLabel(bad)}” needs two different waypoints`, 'err');
   try {
     await cmd('save_waypoints', {
       set_id: S.server.set_id,
       revision: S.baseRevision,
       waypoints: S.draft,
-      segments: S.server.segments || [],
+      segments: S.routes,
     });
     S.dirty = false;
     renderDirty();
   } catch (_e) { /* toast already shown */ }
 };
-$('wp-revert').onclick = () => { resetDraft(); renderWaypoints(); draw(); };
+$('wp-revert').onclick = () => { resetDraft(); renderWaypoints(); renderRoutes(); draw(); };
 
 $('set-select').onchange = async () => {
   if (S.dirty && !(await dialog({ title: 'Discard unsaved changes?', okText: 'Discard', danger: true }))) {
@@ -793,6 +846,181 @@ $('set-delete').onclick = async () => {
     safe(cmd('waypoint_set', { action: 'delete', set_id: S.server.set_id }));
   }
 };
+
+// ------------------------------------------------------------------- routes
+const selectedRoute = () => S.routes.find((r) => r.id === S.route) || null;
+const wpName = (id) => S.draft.find((w) => w.id === id)?.name || '?';
+function routeLabel(r) { return `${wpName(r.from)} ${r.bidirectional ? '↔' : '→'} ${wpName(r.to)}`; }
+function viaCopies(id) { return S.routes.flatMap((r) => r.via.filter((v) => v.id === id)); }
+
+function selectVia(routeId, viaId) {
+  S.route = routeId;
+  S.via = viaId;
+  if (viaId) S.selected = null;
+  renderWaypoints();
+  renderRoutes();
+  draw();
+}
+
+function renderRouteSelects() {
+  for (const id of ['route-from', 'route-to']) {
+    const sel = $(id);
+    sel.innerHTML = '';
+    S.draft.forEach((w, i) => {
+      const o = document.createElement('option');
+      o.value = w.id; o.textContent = `${i + 1}. ${w.name}`;
+      sel.appendChild(o);
+    });
+  }
+  const r = selectedRoute();
+  if (r) { $('route-from').value = r.from; $('route-to').value = r.to; }
+  const pick = $('route-select');
+  pick.innerHTML = '';
+  for (const route of S.routes) {
+    const o = document.createElement('option');
+    o.value = route.id;
+    o.textContent = `${routeLabel(route)} · ${route.via.length} pt${route.enabled ? '' : ' (off)'}`;
+    pick.appendChild(o);
+  }
+  if (!S.routes.length) {
+    const o = document.createElement('option');
+    o.value = ''; o.textContent = 'No routes'; o.disabled = true;
+    pick.appendChild(o);
+  }
+  pick.value = S.route || '';
+}
+
+function renderRoutes() {
+  // The selected route may have gone with a deleted waypoint.
+  if (!selectedRoute()) { S.route = S.routes[0]?.id || null; S.via = null; }
+  renderRouteSelects();
+  const r = selectedRoute();
+  $('route-detail').classList.toggle('hidden', !r);
+  $('route-delete').disabled = !r;
+  if (!r) return;
+  $('route-both').checked = r.bidirectional;
+  $('route-enabled').checked = r.enabled;
+  const list = $('via-list');
+  list.innerHTML = '';
+  if (!r.via.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No sub-waypoints. Use + Sub-waypoint on the map.';
+    list.appendChild(li);
+  }
+  r.via.forEach((v, i) => {
+    const li = document.createElement('li');
+    li.className = v.id === S.via ? 'sel' : '';
+    li.innerHTML = `<span class="num"></span><span class="name"></span>
+      <button class="mini" data-a="up" title="Move earlier">↑</button>
+      <button class="mini" data-a="down" title="Move later">↓</button>
+      <button class="mini" data-a="del" title="Remove from this route">✕</button>`;
+    li.querySelector('.num').textContent = i + 1;
+    li.querySelector('.name').textContent = `${v.x.toFixed(2)}, ${v.y.toFixed(2)}`;
+    li.onclick = (e) => {
+      const a = e.target.dataset?.a;
+      if (a === 'up' && i > 0) { [r.via[i - 1], r.via[i]] = [r.via[i], r.via[i - 1]]; markDirty(); }
+      else if (a === 'down' && i < r.via.length - 1) { [r.via[i + 1], r.via[i]] = [r.via[i], r.via[i + 1]]; markDirty(); }
+      else if (a === 'del') { r.via.splice(i, 1); if (S.via === v.id) S.via = null; markDirty(); }
+      else { selectVia(r.id, v.id); centerOn(v); return; }
+      renderRoutes(); draw();
+    };
+    list.appendChild(li);
+  });
+  const v = r.via.find((p) => p.id === S.via);
+  $('via-detail').classList.toggle('hidden', !v);
+  if (v) {
+    const set = (id, value) => { if (document.activeElement !== $(id)) $(id).value = value; };
+    set('via-x', v.x.toFixed(3));
+    set('via-y', v.y.toFixed(3));
+    set('via-yaw', (v.yaw * DEG).toFixed(1));
+  }
+}
+
+// Insert where the point adds the least extra distance to the route.
+function addVia(x, y, yaw) {
+  const r = selectedRoute();
+  const a = S.draft.find((w) => w.id === r?.from), b = S.draft.find((w) => w.id === r?.to);
+  if (!r || !a || !b) return toast('Select a route with both waypoints first', 'err');
+  const chain = [a, ...r.via, b];
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  const p = { x, y };
+  let best = 0, bestCost = Infinity;
+  for (let k = 0; k < chain.length - 1; k++) {
+    const cost = d(chain[k], p) + d(p, chain[k + 1]) - d(chain[k], chain[k + 1]);
+    if (cost < bestCost) { bestCost = cost; best = k; }
+  }
+  // Without a dragged heading, face the next point on the route.
+  const next = chain[best + 1];
+  const id = `rp-${randomId().slice(0, 8)}`;
+  r.via.splice(best, 0, {
+    id, name: id, x, y,
+    yaw: yaw ?? round3(Math.atan2(next.y - y, next.x - x)),
+    dwell: 0, enabled: true,
+  });
+  S.via = id;
+  S.selected = null;
+  markDirty();
+  renderWaypoints();
+  renderRoutes();
+  draw();
+}
+
+function bindVia(id, apply) {
+  $(id).addEventListener('input', () => {
+    const v = selectedRoute()?.via.find((p) => p.id === S.via);
+    if (!v || $(id).value === '') return;
+    for (const c of viaCopies(v.id)) apply(c, Number($(id).value));
+    markDirty();
+    const li = $('via-list').querySelector('li.sel .name');
+    if (li) li.textContent = `${v.x.toFixed(2)}, ${v.y.toFixed(2)}`;
+    draw();
+  });
+}
+bindVia('via-x', (v, n) => { v.x = n; });
+bindVia('via-y', (v, n) => { v.y = n; });
+bindVia('via-yaw', (v, n) => { v.yaw = n / DEG; });
+
+$('route-select').onchange = () => selectVia($('route-select').value, null);
+$('route-new').onclick = () => {
+  if (S.draft.length < 2) return toast('Add at least two waypoints first', 'err');
+  // Default to the selected waypoint and the next one in the tour.
+  const i = Math.max(0, S.draft.findIndex((w) => w.id === S.selected));
+  const from = S.draft[Math.min(i, S.draft.length - 2)], to = S.draft[Math.min(i, S.draft.length - 2) + 1];
+  const r = {
+    id: `${from.id}-to-${to.id}-${randomId().slice(0, 4)}`,
+    name: `${from.name} to ${to.name}`,
+    from: from.id, to: to.id, bidirectional: false, enabled: true, via: [],
+  };
+  S.routes.push(r);
+  markDirty();
+  selectVia(r.id, null);
+  setTool('via');
+};
+$('route-delete').onclick = async () => {
+  const r = selectedRoute();
+  if (!r) return;
+  if (!(await dialog({ title: `Delete route ${routeLabel(r)}?`, text: 'Its sub-waypoints are removed too. Nothing changes on the robot until you Save.', okText: 'Delete', danger: true }))) return;
+  S.routes = S.routes.filter((x) => x !== r);
+  S.route = S.routes[0]?.id || null;
+  S.via = null;
+  markDirty();
+  renderRoutes();
+  draw();
+};
+const routeEndpoint = (key) => () => {
+  const r = selectedRoute();
+  if (!r) return;
+  r[key] = $(`route-${key}`).value;
+  r.name = `${wpName(r.from)} to ${wpName(r.to)}`;
+  if (r.from === r.to) toast('A route needs two different waypoints', 'err');
+  markDirty(); renderRoutes(); draw();
+};
+$('route-from').onchange = routeEndpoint('from');
+$('route-to').onchange = routeEndpoint('to');
+$('route-both').onchange = () => { const r = selectedRoute(); if (r) { r.bidirectional = $('route-both').checked; markDirty(); renderRoutes(); draw(); } };
+$('route-enabled').onchange = () => { const r = selectedRoute(); if (r) { r.enabled = $('route-enabled').checked; markDirty(); renderRoutes(); draw(); } };
+$('route-add-point').onclick = () => setTool('via');
 
 const patrol = (command) => () => {
   if (command === 'start' && S.dirty) return toast('Save waypoints before starting', 'err');
@@ -1213,6 +1441,11 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === ' ') { e.preventDefault(); $('btn-estop').click(); return; }
   if (k === 'escape') { setTool('pan'); return; }
+  if ((k === 'delete' || k === 'backspace') && S.via) {
+    const r = selectedRoute();
+    if (r) { r.via = r.via.filter((v) => v.id !== S.via); S.via = null; markDirty(); renderRoutes(); draw(); }
+    return;
+  }
   if (!$('kbd-drive').checked || !driveKeys[k]) return;
   e.preventDefault();
   if (e.repeat) return;

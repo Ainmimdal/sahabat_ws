@@ -41,6 +41,7 @@
       <button data-tool="pose" data-modes="operations localization" class="tool" title="2D pose estimate: press at robot position, drag toward heading">Pose estimate</button>
       <button data-tool="goal" data-modes="operations localization" class="tool" title="Nav goal: press at target, drag toward heading">Nav goal</button>
       <button data-tool="add" data-modes="operations localization" class="tool" title="Add waypoint: press at position, drag toward heading">+ Waypoint</button>
+      <button data-tool="via" data-modes="operations localization" class="tool" title="Add sub-waypoint to the selected route: press at position (drag sets heading)">+ Sub-waypoint</button>
     </div>
     <div class="zoombar">
       <button id="zoom-in" class="tool" title="Zoom in">+</button>
@@ -121,6 +122,31 @@
           <button class="btn small primary" id="wp-go">Go here</button>
         </div>
       </div>
+      <h3>Routes</h3>
+      <p class="muted small">A route makes the robot drive from one waypoint to the next through sub-waypoints, in order. Drag sub-waypoints on the map to move them. Changes are saved with the waypoints.</p>
+      <div class="row">
+        <select id="route-select" class="grow"></select>
+        <button class="btn small" id="route-new">New</button>
+        <button class="btn small danger-text" id="route-delete">Delete</button>
+      </div>
+      <div id="route-detail" class="detail hidden">
+        <div class="row">
+          <label class="grow">From <select id="route-from"></select></label>
+          <label class="grow">To <select id="route-to"></select></label>
+        </div>
+        <div class="row">
+          <label class="check"><input id="route-both" type="checkbox"> Both directions</label>
+          <label class="check"><input id="route-enabled" type="checkbox"> Enabled</label>
+          <span class="grow"></span>
+          <button class="btn small" id="route-add-point">+ Sub-waypoint</button>
+        </div>
+        <ol id="via-list" class="wplist"></ol>
+        <div id="via-detail" class="row hidden">
+          <label>x <input id="via-x" type="number" step="0.05"></label>
+          <label>y <input id="via-y" type="number" step="0.05"></label>
+          <label>yaw° <input id="via-yaw" type="number" step="5"></label>
+        </div>
+      </div>
       <h3>Patrol</h3>
       <div class="row">
         <label class="check"><input id="patrol-loop" type="checkbox"> Loop</label>
@@ -136,7 +162,6 @@
         <button class="btn small" id="dock-save">Save at robot</button>
         <button class="btn small" id="dock-go">Go to dock</button>
       </div>
-      <p class="muted small" id="segments-note"></p>
     </div>
 
     <div class="panel hidden" data-panel="drive">

@@ -1,13 +1,6 @@
 name: New Tour
-revision: 9
+revision: 10
 waypoints:
-- id: 5a6bea3dedaa410ab4ee8f9fb37c8379
-  name: waypoint_3
-  x: -4.725
-  y: 8.732
-  yaw: 1.143
-  dwell_seconds: 0.0
-  enabled: true
 - id: '1'
   name: waypoint_1
   x: -1.239
@@ -20,6 +13,13 @@ waypoints:
   x: 2.59
   y: 6.303
   yaw: 1.117
+  dwell_seconds: 0.0
+  enabled: true
+- id: 5a6bea3dedaa410ab4ee8f9fb37c8379
+  name: waypoint_3
+  x: -4.725
+  y: 8.732
+  yaw: 1.143
   dwell_seconds: 0.0
   enabled: true
 - id: '3'
