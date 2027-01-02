@@ -12,6 +12,7 @@ Emergency stop can also be triggered via /emergency_stop topic.
 
 import rclpy
 from geometry_msgs.msg import Twist
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Joy
@@ -21,6 +22,8 @@ from std_msgs.msg import Bool
 class Joy2CmdNode(Node):
     def __init__(self):
         super().__init__('joy2cmd')
+        # Timeouts must survive a change of the computer's clock.
+        self.steady = Clock(clock_type=ClockType.STEADY_TIME)
 
         # ---------------------------------------------------------------------
         # TUNING PARAMETERS (adjust these first to reduce jerkiness)
@@ -112,14 +115,14 @@ class Joy2CmdNode(Node):
         # Rate limiter state (last commanded values)
         self.last_linear_cmd = 0.0
         self.last_angular_cmd = 0.0
-        self.last_cmd_time = self.get_clock().now()
+        self.last_cmd_time = self.steady.now()
 
         # If /joy goes quiet (controller unplugged or out of range) while the
         # robot is still moving, keep ramping down from this timer instead of
         # freezing on the last command until the arbiter times it out.
-        self.last_joy_time = self.get_clock().now()
+        self.last_joy_time = self.steady.now()
         self.joy_silence_timeout = 0.15  # seconds
-        self.create_timer(0.05, self.coast_to_stop)
+        self.create_timer(0.05, self.coast_to_stop, clock=self.steady)
 
         self.get_logger().info('Joy2Cmd initialized with emergency stop')
         self.get_logger().info(f'  max_linear_speed: {self.max_linear_speed:.3f} m/s')
@@ -138,11 +141,11 @@ class Joy2CmdNode(Node):
         """Reset smoothed command state to zero to avoid jump on resume."""
         self.last_linear_cmd = 0.0
         self.last_angular_cmd = 0.0
-        self.last_cmd_time = self.get_clock().now()
+        self.last_cmd_time = self.steady.now()
 
     def apply_rate_limit(self, target_linear: float, target_angular: float):
         """Slew-rate limit for linear and angular commands."""
-        now = self.get_clock().now()
+        now = self.steady.now()
         dt = (now - self.last_cmd_time).nanoseconds * 1e-9
         if dt <= 0.0:
             # Fallback for unusual clock behavior
@@ -182,7 +185,7 @@ class Joy2CmdNode(Node):
             return
         if not self.still_moving():
             return
-        silence = (self.get_clock().now() - self.last_joy_time).nanoseconds * 1e-9
+        silence = (self.steady.now() - self.last_joy_time).nanoseconds * 1e-9
         if silence < self.joy_silence_timeout:
             return
         cmd_linear, cmd_angular = self.apply_rate_limit(0.0, 0.0)
@@ -226,7 +229,7 @@ class Joy2CmdNode(Node):
         self.stop_status_pub.publish(status)
 
     def joy_callback(self, msg: Joy):
-        self.last_joy_time = self.get_clock().now()
+        self.last_joy_time = self.steady.now()
         # Initialize previous buttons if needed
         if not self.prev_buttons:
             self.prev_buttons = [0] * len(msg.buttons) if msg.buttons else []

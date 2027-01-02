@@ -8,6 +8,7 @@ import rclpy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import LaserScan
@@ -30,6 +31,8 @@ class CommandArbiter(Node):
     def __init__(self) -> None:
         """Create source subscriptions and a fixed-rate safe output."""
         super().__init__('command_arbiter')
+        # Timeouts must survive a change of the computer's clock.
+        self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.declare_parameter('publish_rate', 30.0)
         self.declare_parameter('joystick_timeout', 0.30)
         self.declare_parameter('remote_timeout', 0.25)
@@ -155,17 +158,17 @@ class CommandArbiter(Node):
             10,
         )
         rate = float(self.get_parameter('publish_rate').value)
-        self.create_timer(1.0 / rate, self._publish)
+        self.create_timer(1.0 / rate, self._publish, clock=self.steady)
 
     def _command(self, source: str, message: Twist) -> None:
         """Record the latest command from a configured source."""
         state = self.sources[source]
         state.command = message
-        state.received_at = self.get_clock().now()
+        state.received_at = self.steady.now()
 
     def _sensor(self, name: str) -> None:
         """Record that a sensor is alive."""
-        self.sensor_seen[name] = self.get_clock().now()
+        self.sensor_seen[name] = self.steady.now()
 
     def _missing_sensor(self, now) -> str:
         """Return the first sensor that autonomous motion cannot do without."""
@@ -187,7 +190,7 @@ class CommandArbiter(Node):
         selected_name = 'stopped'
         selected = Twist()
         if not self.emergency_stop:
-            now = self.get_clock().now()
+            now = self.steady.now()
             if self.source_enabled['recovery']:
                 allowed = ('recovery',)
             elif self.source_enabled['joystick']:

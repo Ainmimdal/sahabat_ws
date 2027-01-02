@@ -20,7 +20,7 @@ def _arbiter_output(seconds, sources=(), feed=('lidar', 'wheels')):
     node = CommandArbiter()
     now = [10.0]
     sent = []
-    node.get_clock = lambda: _clock(now)
+    node.steady = _clock(now)
     node.output = SimpleNamespace(publish=lambda m: sent.append(m.linear.x))
     node.active_source = SimpleNamespace(
         publish=lambda m: sent.append(m.data))
@@ -81,7 +81,7 @@ def _controller(calls, seconds):
         emergency_stopped=False, target_linear_vel=0.3,
         target_angular_vel=0.1, driver_offline_time=1000, logs=logs,
         last_cmd_vel_time=Time(nanoseconds=0), cmd_vel_timeout=0.5,
-        get_clock=lambda: _clock(seconds),
+        steady=_clock(seconds),
         get_logger=lambda: SimpleNamespace(
             info=logs.append, warn=logs.append, error=logs.append,
             debug=logs.append),

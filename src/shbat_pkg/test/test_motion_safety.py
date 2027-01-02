@@ -141,7 +141,7 @@ def test_clearing_estop_zeros_target_before_reenabling_driver():
         driver=Driver(),
         emergency_stopped=True,
         get_logger=lambda: logger,
-        get_clock=lambda: Clock(),
+        steady=Clock(),
         _require_modbus_success=BaseController._require_modbus_success,
     )
 
@@ -392,7 +392,7 @@ def _estop_controller(calls, disable_on_estop=True):
         estop_disable_delay=0.5,
         _estop_disable_timer=None,
         get_logger=lambda: logger,
-        get_clock=lambda: Clock(),
+        steady=Clock(),
         _require_modbus_success=BaseController._require_modbus_success,
     )
     controller.stop_motors = lambda: BaseController.stop_motors(controller)

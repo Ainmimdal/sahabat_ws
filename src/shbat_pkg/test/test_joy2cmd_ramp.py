@@ -24,7 +24,7 @@ class _Time:
 def _node():
     clock = [0.0]
     node = object.__new__(Joy2CmdNode)
-    node.get_clock = lambda: SimpleNamespace(now=lambda: _Time(clock[0]))
+    node.steady = SimpleNamespace(now=lambda: _Time(clock[0]))
     node.get_logger = lambda: SimpleNamespace(
         info=lambda *_: None, warn=lambda *_: None)
     node.max_linear_speed = 0.5

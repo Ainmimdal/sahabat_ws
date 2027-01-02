@@ -11,6 +11,7 @@ Configured for 6.5 inch wheel motors with RS485 Modbus communication.
 """
 
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 from geometry_msgs.msg import Twist, TransformStamped
@@ -31,6 +32,8 @@ class BaseController(Node):
     
     def __init__(self):
         super().__init__('base_controller')
+        # Timeouts must survive a change of the computer's clock.
+        self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         
         # Declare parameters with defaults for 173mm wheel robot
         self.declare_parameter('port', '/dev/motor')
@@ -138,8 +141,8 @@ class BaseController(Node):
         self.th = 0.0
         self.vx = 0.0
         self.vth = 0.0
-        self.last_time = self.get_clock().now()
-        self.last_cmd_vel_time = self.get_clock().now()
+        self.last_time = self.steady.now()
+        self.last_cmd_vel_time = self.steady.now()
         
         # Command velocity (protected by timeout)
         self.target_linear_vel = 0.0
@@ -168,10 +171,10 @@ class BaseController(Node):
         
         # Timers
         odom_period = 1.0 / odom_rate
-        self.odom_timer = self.create_timer(odom_period, self.update_odom)
-        self.watchdog_timer = self.create_timer(0.1, self.watchdog_callback)
-        self.fault_timer = self.create_timer(1.0, self.check_faults)
-        self.reconnect_timer = self.create_timer(3.0, self.reconnect)
+        self.odom_timer = self.create_timer(odom_period, self.update_odom, clock=self.steady)
+        self.watchdog_timer = self.create_timer(0.1, self.watchdog_callback, clock=self.steady)
+        self.fault_timer = self.create_timer(1.0, self.check_faults, clock=self.steady)
+        self.reconnect_timer = self.create_timer(3.0, self.reconnect, clock=self.steady)
         
         self.get_logger().info(
             f'BaseController initialized:\n'
@@ -304,7 +307,7 @@ class BaseController(Node):
         if self.driver is None:
             return
         self.read_failures = 0
-        self.last_time = self.get_clock().now()
+        self.last_time = self.steady.now()
         if self.emergency_stopped:
             self.stop_motors()
             try:
@@ -315,7 +318,7 @@ class BaseController(Node):
 
     def _read_failed(self, error):
         """Count failed wheel readings; drop the link once it is dead."""
-        now = self.get_clock().now()
+        now = self.steady.now()
         self.read_failures += 1
         if self.read_failures == 1:
             self.first_read_failure = now
@@ -387,7 +390,7 @@ class BaseController(Node):
                     f'Failed to clear motor quick-stop state: {error}'
                 )
                 return
-            self.last_cmd_vel_time = self.get_clock().now()
+            self.last_cmd_vel_time = self.steady.now()
             self.emergency_stopped = False
             self.get_logger().info('Emergency stop cleared - motors enabled')
     
@@ -457,7 +460,7 @@ class BaseController(Node):
             return
         
         # Update last command time
-        self.last_cmd_vel_time = self.get_clock().now()
+        self.last_cmd_vel_time = self.steady.now()
         
         # Clamp velocities to limits
         v = max(-self.max_linear_vel, min(self.max_linear_vel, msg.linear.x))
@@ -483,7 +486,7 @@ class BaseController(Node):
         if not self.driver:
             return
         
-        current_time = self.get_clock().now()
+        current_time = self.steady.now()
         dt = (current_time - self.last_cmd_vel_time).nanoseconds / 1e9
         
         if dt > self.cmd_vel_timeout:
@@ -545,7 +548,7 @@ class BaseController(Node):
             return
         self.read_failures = 0
 
-        current_time = self.get_clock().now()
+        current_time = self.steady.now()
         dt = (current_time - self.last_time).nanoseconds / 1e9
         self.last_time = current_time
         
@@ -575,7 +578,7 @@ class BaseController(Node):
         # Publish TF transform
         if self.publish_odom_tf:
             t = TransformStamped()
-            t.header.stamp = current_time.to_msg()
+            t.header.stamp = self.get_clock().now().to_msg()
             t.header.frame_id = self.odom_frame
             t.child_frame_id = self.base_frame
             t.transform.translation.x = self.x
@@ -589,7 +592,7 @@ class BaseController(Node):
 
         # Publish Odometry message
         odom = Odometry()
-        odom.header.stamp = current_time.to_msg()
+        odom.header.stamp = self.get_clock().now().to_msg()
         odom.header.frame_id = self.odom_frame
         odom.child_frame_id = self.base_frame
         
