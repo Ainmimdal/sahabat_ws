@@ -30,6 +30,12 @@ UNIT
 
 # Close a copy that was started by hand, so that only one is running.
 tmux kill-session -t claude-rc 2>/dev/null || true
+systemctl --user stop claude-remote 2>/dev/null || true
+if pgrep -u "$USER" -f 'claude remote-control' >/dev/null; then
+    echo "Claude's remote connection is already open in another window."
+    echo "Close that window (Ctrl+C in it), then run this again."
+    exit 1
+fi
 
 systemctl --user daemon-reload
 systemctl --user enable claude-remote
@@ -38,7 +44,9 @@ systemctl --user restart claude-remote
 loginctl enable-linger "$USER" || sudo loginctl enable-linger "$USER" ||
     echo "It will start when $USER signs in, not before."
 
-sleep 20
+# A refused start takes about a minute to exit, so watch for longer than that.
+echo "Checking for 75 seconds..."
+sleep 75
 if systemctl --user is-active --quiet claude-remote &&
     [ "$(systemctl --user show claude-remote -p NRestarts --value)" = 0 ]; then
     echo "DONE: Claude can reach this robot, also after a restart."
