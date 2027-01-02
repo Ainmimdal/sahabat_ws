@@ -60,6 +60,8 @@ def generate_launch_description():
         executable='operator_backend',
         name='operator_backend',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=[{'maps_directory': maps_directory}],
     )
     mode_manager = Node(

@@ -39,7 +39,7 @@ import rclpy
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import (
     DurabilityPolicy,
@@ -459,7 +459,11 @@ class WebConsole(Node):
         self.scan_period = 1.0 / max(0.5, float(self.get_parameter('scan_rate').value))
 
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Transforms and scans arrive over 50 times a second; a small node
+        # spares this node's executor from checking every service each time.
+        self.sensor_node = Node(
+            'web_console_sensors', use_global_arguments=False)
+        self.tf_listener = TransformListener(self.tf_buffer, self.sensor_node)
 
         latched = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -474,8 +478,8 @@ class WebConsole(Node):
 
         sub = self.create_subscription
         sub(OccupancyGrid, '/map', self._map, latched, callback_group=self.group)
-        sub(LaserScan, '/scan', self._scan, qos_profile_sensor_data,
-            callback_group=self.group)
+        self.sensor_node.create_subscription(
+            LaserScan, '/scan', self._scan, qos_profile_sensor_data)
         sub(NavPath, '/plan', self._plan, 10, callback_group=self.group)
         sub(OperatorStatus, '/operator/status', self._status, latched,
             callback_group=self.group)
@@ -1425,6 +1429,9 @@ def main(args=None):
 
     executor = MultiThreadedExecutor(num_threads=4)
     executor.add_node(node)
+    sensors = SingleThreadedExecutor()
+    sensors.add_node(node.sensor_node)
+    threading.Thread(target=sensors.spin, daemon=True).start()
     try:
         executor.spin()
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
@@ -1433,6 +1440,7 @@ def main(args=None):
         if node.lease_id:
             node._drop_lease(release=True)
         server.shutdown()
+        sensors.shutdown()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

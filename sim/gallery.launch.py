@@ -48,9 +48,10 @@ def generate_launch_description():
         Node(package='shbat_pkg', executable='scan_filter',
              name='scan_filter', parameters=[config('scan_filter.yaml')]),
         Node(package='shbat_pkg', executable='command_arbiter',
-             name='command_arbiter'),
+             name='command_arbiter', respawn=True, respawn_delay=2.0),
         Node(package='shbat_pkg', executable='operator_backend',
-             name='operator_backend', parameters=[{'maps_directory': maps}]),
+             name='operator_backend', respawn=True, respawn_delay=2.0,
+             parameters=[{'maps_directory': maps}]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(share, 'launch', 'slam_nav_launch.py')),

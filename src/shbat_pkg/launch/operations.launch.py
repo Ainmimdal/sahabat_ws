@@ -88,6 +88,8 @@ def generate_launch_description():
         executable='junctek_battery',
         name='junctek_battery',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         condition=IfCondition(PythonExpression([
             "'", LaunchConfiguration('use_battery_monitor'),
             "' == 'true' and '", LaunchConfiguration('use_hardware'),

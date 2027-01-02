@@ -27,6 +27,7 @@ def _backend(sent):
         mask_pub=SimpleNamespace(publish=sent.append),
         get_clock=lambda: SimpleNamespace(
             now=lambda: Time(seconds=5, nanoseconds=len(sent))))
+    backend._set_lane = lambda: OperatorBackend._set_lane(backend)
     return backend
 
 
@@ -42,6 +43,14 @@ def test_lane_is_published_for_a_trip_and_the_whole_map_after_it():
     OperatorBackend._no_go_mask(backend, mask)
     OperatorBackend._set_lane(backend)
     assert not sent  # already open
+
+    # A restarted backend reopens the map its predecessor may have closed.
+    restarted = []
+    new_backend = _backend(restarted)
+    new_backend.lane_closed = True
+    new_backend._set_lane = lambda: restarted.append('open')
+    OperatorBackend._no_go_mask(new_backend, mask)
+    assert restarted == ['open']
 
     OperatorBackend._set_lane(backend, [(0.5, 0.5), (1.0, 0.5)])
     assert max(sent[0].data) == 100

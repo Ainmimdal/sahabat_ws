@@ -138,6 +138,8 @@ def generate_launch_description():
         executable='command_arbiter',
         name='command_arbiter',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         condition=IfCondition(PythonExpression([
             "'", use_command_arbiter, "' == 'true' and '",
             mode, "' != 'odom_only'",
@@ -149,6 +151,8 @@ def generate_launch_description():
         executable='junctek_battery',
         name='junctek_battery',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         condition=IfCondition(PythonExpression([
             "'", use_battery_monitor, "' == 'true' and '",
             use_hardware, "' == 'true'",

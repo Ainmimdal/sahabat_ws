@@ -489,6 +489,11 @@ Also tried without the robot only.
 - The ZLAC8015D has its own timeout for a dead link (register 0x2000,
   `driver_offline_time_ms`, 1000 ms). The start-up log prints the value found
   on the drive. The vendor's table does not say what the drive does then.
+- A crashed Nav2 program respawns and navigation is brought up again after
+  about 15 s; the running trip fails. AMCL and the EKF do not respawn, because
+  they would have forgotten where the robot is: restart the mode instead.
+- A crashed `operator_backend` respawns and cancels the trip it was watching.
+- The status also warns at 30% and 15% battery, when the meter is connected.
 - The operator status names the problem: "Lidar signal lost; navigation
   stopped" or "Motors not responding".
 

@@ -43,6 +43,8 @@ def generate_launch_description():
         executable='operator_backend',
         name='operator_backend',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=[{'maps_directory': maps_directory}],
     )
     arbiter = Node(
@@ -50,6 +52,8 @@ def generate_launch_description():
         executable='command_arbiter',
         name='command_arbiter',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
     )
     mode_manager = Node(
         package='shbat_pkg',

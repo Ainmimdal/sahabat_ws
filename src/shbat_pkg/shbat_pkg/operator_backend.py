@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 
-import rclpy
+from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import Point, PoseStamped
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import FollowWaypoints, NavigateThroughPoses
@@ -18,6 +18,7 @@ from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import LoadMap as Nav2LoadMap
 from nav_msgs.msg import Odometry
 from nav_msgs.msg import OccupancyGrid
+import rclpy
 from rclpy.action import ActionClient
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
@@ -128,7 +129,8 @@ class OperatorBackend(Node):
         self.blocked_state = BlockedState()
         self.no_go_mask = None
         self.lane_stamp = None
-        self.lane_closed = False
+        # True until the first mask: a crashed backend may have left a lane.
+        self.lane_closed = True
         self.navigation_state = 'idle'
         self.status_lock = threading.Lock()
         self.active_operation = ''
@@ -333,6 +335,16 @@ class OperatorBackend(Node):
             callback_group=self.group,
         )
 
+        self.cancel_clients = [
+            self.create_client(
+                CancelGoal, f'/{name}/_action/cancel_goal',
+                callback_group=self.group)
+            for name in (
+                'navigate_to_pose', 'navigate_through_poses',
+                'follow_waypoints')
+        ]
+        self.old_goals_timer = self.create_timer(
+            2.0, self._cancel_old_goals, callback_group=self.group)
         self.create_service(
             ControlLease,
             '/operator/control_lease',
@@ -727,6 +739,11 @@ class OperatorBackend(Node):
             OperatorStatus.MODE_OPERATIONS,
         ):
             return 'Lidar signal lost; navigation stopped'
+        # Same levels as junctek_battery. NaN (no meter) compares false.
+        if self.battery_percentage <= 15.0:
+            return f'Battery critical: {self.battery_percentage:.0f}%'
+        if self.battery_percentage <= 30.0:
+            return f'Battery low: {self.battery_percentage:.0f}%'
         return ''
 
     def _recovery_active(self, message: Bool) -> None:
@@ -1466,11 +1483,21 @@ class OperatorBackend(Node):
             )
         return [dict(target)], f'direct fallback ({route_error})'
 
+    def _cancel_old_goals(self) -> None:
+        """Stop a trip that an earlier, crashed backend was watching."""
+        self.old_goals_timer.cancel()
+        for client in self.cancel_clients:
+            if client.service_is_ready():
+                client.call_async(CancelGoal.Request())
+
     def _no_go_mask(self, message: OccupancyGrid) -> None:
         """Keep the map's own no-go mask, not the lanes published here."""
         stamp = (message.header.stamp.sec, message.header.stamp.nanosec)
         if stamp != self.lane_stamp:
+            first = self.no_go_mask is None
             self.no_go_mask = message
+            if first:
+                self._set_lane()
 
     def _set_lane(self, points=None) -> None:
         """

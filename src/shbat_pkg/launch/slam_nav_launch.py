@@ -446,6 +446,8 @@ def generate_launch_description():
         executable='scan_filter',
         name='scan_filter',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=[scan_filter_config],
         condition=hardware_and(use_lidar)
     )
@@ -457,6 +459,8 @@ def generate_launch_description():
         executable='witmotion_ros2',
         name='witmotion_node',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=[{
             'port': imu_port_cfg,
             'baud_rate': 115200,
@@ -1036,6 +1040,8 @@ def generate_launch_description():
         executable='controller_server',
         name='controller_server',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=nav2_parameters,
         remappings=[('cmd_vel', 'cmd_vel_nav')]
     )
@@ -1045,6 +1051,8 @@ def generate_launch_description():
         executable='planner_server',
         name='planner_server',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=nav2_parameters
     )
 
@@ -1053,6 +1061,8 @@ def generate_launch_description():
         executable='smoother_server',
         name='smoother_server',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=nav2_parameters
     )
 
@@ -1061,6 +1071,8 @@ def generate_launch_description():
         executable='behavior_server',
         name='behavior_server',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=nav2_parameters,
         remappings=[('cmd_vel', 'cmd_vel_nav')],
     )
@@ -1070,6 +1082,8 @@ def generate_launch_description():
         executable='bt_navigator',
         name='bt_navigator',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=[
             *nav2_parameters,
             {
@@ -1084,6 +1098,8 @@ def generate_launch_description():
         executable='waypoint_follower',
         name='waypoint_follower',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=nav2_parameters
     )
 
@@ -1092,6 +1108,8 @@ def generate_launch_description():
         executable='velocity_smoother',
         name='velocity_smoother',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=nav2_parameters,
         remappings=[
             ('cmd_vel', 'cmd_vel_nav'),
@@ -1106,6 +1124,8 @@ def generate_launch_description():
         executable='collision_monitor',
         name='collision_monitor',
         output='screen',
+        respawn=True,
+        respawn_delay=2.0,
         parameters=[
             os.path.join(
                 pkg_share, 'config', 'collision_monitor_operator.yaml'
@@ -1126,7 +1146,11 @@ def generate_launch_description():
             {'use_sim_time': False},
             {'autostart': True},
             {'node_names': nav2_lifecycle_nodes},
-            {'bond_timeout': 0.0}
+            # Notice a crashed node and bring navigation up again once it has
+            # respawned. AMCL and the EKF do not respawn: a fresh one would
+            # have forgotten where the robot is.
+            {'bond_timeout': 10.0},
+            {'attempt_respawn_reconnection': True},
         ]
     )
 
