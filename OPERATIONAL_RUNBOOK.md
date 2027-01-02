@@ -444,7 +444,7 @@ acceleration and deceleration register readback before the motor test begins.
 ### Driving around people
 
 Tried in the simulator only (`sim/README.md`), not yet on the robot. In
-saved-map mode autonomous driving is limited to 0.3 m/s.
+saved-map mode autonomous driving is limited to 0.5 m/s.
 
 - During a routed trip the map outside a 3 m wide lane along the route is
   closed, so a blocked doorway makes the robot wait, not take another way.
